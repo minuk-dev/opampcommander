@@ -123,20 +123,6 @@ func (r *AgentGroupReconciler) referencesFound(ctx context.Context, object clien
 	return true, nil
 }
 
-// dependentLists follows the same kind edges as dependencies.
-func dependentLists(kind string) []client.ObjectList {
-	switch kind {
-	case remoteConfigKind, packageKind:
-		return []client.ObjectList{&api.AgentGroupList{}}
-	case schemaKind, endpointKind:
-		return []client.ObjectList{&api.RemoteConfigList{}}
-	case secretKind:
-		return []client.ObjectList{&api.AgentGroupList{}, &api.RemoteConfigList{}, &api.AgentPackageList{}, &api.EndpointList{}}
-	default:
-		return nil
-	}
-}
-
 func (r *AgentGroupReconciler) enqueueDependents(kind string) handler.MapFunc {
 	return func(ctx context.Context, object client.Object) []ctrl.Request {
 		pending := []dependency{{kind, object.GetName()}}
@@ -177,6 +163,20 @@ func (r *AgentGroupReconciler) enqueueDependents(kind string) handler.MapFunc {
 			requests = append(requests, ctrl.Request{NamespacedName: key})
 		}
 		return requests
+	}
+}
+
+// dependentLists selects which resource kinds can refer to the changed object.
+func dependentLists(kind string) []client.ObjectList {
+	switch kind {
+	case remoteConfigKind, packageKind:
+		return []client.ObjectList{&api.AgentGroupList{}}
+	case schemaKind, endpointKind:
+		return []client.ObjectList{&api.RemoteConfigList{}}
+	case secretKind:
+		return []client.ObjectList{&api.AgentGroupList{}, &api.RemoteConfigList{}, &api.AgentPackageList{}, &api.EndpointList{}}
+	default:
+		return nil
 	}
 }
 
