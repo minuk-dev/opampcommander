@@ -48,6 +48,12 @@ Port-forward to reach it:
 {{- end }}
 {{- end }}
 
+{{- if .Values.grafana.enabled }}
+
+Grafana
+-------
+Open /a/minukdev-opampcommander-app on the Grafana instance after configuring its OIDC and data sources.
+{{- end }}
 
 {{- if .Values.apiserver.enabled }}
 {{- $databaseType := include "opampcommander.apiserver.databaseType" . }}

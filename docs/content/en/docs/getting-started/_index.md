@@ -13,7 +13,7 @@ OpAMP Commander has three components:
 
 - **apiserver** — the server agents connect to and that exposes the management REST API.
 - **opampctl** — the command-line client.
-- **web** — an optional dashboard.
+- **Grafana App Plugin** — the [Kubernetes UI migration](../grafana-migration/).
 
 This guide gets the apiserver running and `opampctl` talking to it.
 
@@ -21,7 +21,7 @@ This guide gets the apiserver running and `opampctl` talking to it.
 
 - Go 1.25 or later
 - Docker (to run MongoDB, and Kafka for multi-node mode)
-- Node.js 20.9+ (only if you want the web dashboard)
+- Node.js 24+ (to build the Grafana App Plugin)
 
 ## Get the source
 

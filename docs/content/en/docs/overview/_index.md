@@ -14,15 +14,13 @@ OpAMP Commander is a management platform for OpenTelemetry agents that implement
 It provides a centralized way to manage, monitor, and remotely configure distributed
 telemetry collection agents.
 
-![OpAMP Commander dashboard](/images/screenshots/dashboard.png)
-
 ## Components
 
 | Component | Description |
 |---|---|
 | **apiserver** | Hosts the OpAMP WebSocket endpoint agents connect to, and a REST API for management. |
 | **opampctl** | A `kubectl`-style command-line client. |
-| **web** | A Next.js + MUI dashboard. |
+| **Grafana App Plugin** | Fleet and configuration views with Kubernetes RBAC. |
 
 ## Key features
 
@@ -32,8 +30,8 @@ telemetry collection agents.
 - **Agent discovery** — agents register automatically as they connect; track inventory
   by host, container, and namespace.
 - **Agent groups** — apply shared configuration to many agents at once.
-- **RBAC** — namespaces, roles, and role bindings, enforced with Casbin.
-- **Authentication** — JWT tokens, GitHub OAuth2, and basic auth with hashed passwords.
+- **RBAC** — Kubernetes Roles and RoleBindings control configuration and fleet access.
+- **Authentication** — Grafana forwards the OIDC identity for Kubernetes to verify.
 - **Observability** — Prometheus metrics, structured logging, and OpenTelemetry tracing.
 
 ## Architecture
@@ -97,7 +95,7 @@ is local to each Service Run invocation, not shared resource state.
 graph TB
     subgraph Clients
         CLI[opampctl CLI]
-        WebUI[Web Dashboard]
+        Grafana[Grafana App Plugin]
     end
     subgraph Agents
         Agent[OpenTelemetry Collectors<br/>OpAMP agents]
@@ -109,7 +107,8 @@ graph TB
     MQ[[Kafka<br/>multi-node only]]
 
     CLI -->|HTTP/REST| API
-    WebUI -->|HTTP/REST| API
+    Grafana -->|Private fleet API| API
+    Grafana -->|OIDC and RBAC| K8s[Kubernetes API]
     Agent <-->|OpAMP over WebSocket| API
     API -->|persist| DB
     API <-.->|server-to-server events| MQ
@@ -118,7 +117,7 @@ graph TB
     style DB fill:#6c757d,stroke:#333,stroke-width:2px,color:#fff
     style CLI fill:#28a745,stroke:#333,stroke-width:2px,color:#fff
     style Agent fill:#ffc107,stroke:#333,stroke-width:2px,color:#000
-    style WebUI fill:#17a2b8,stroke:#333,stroke-width:2px,color:#fff
+    style Grafana fill:#17a2b8,stroke:#333,stroke-width:2px,color:#fff
 ```
 
 ### Agent registration & management
@@ -164,7 +163,7 @@ sequenceDiagram
 - **Database**: MongoDB (in-memory option for development)
 - **Messaging**: Kafka for multi-node coordination (in-memory for standalone)
 - **Protocol**: OpAMP over WebSocket
-- **Frontend**: Next.js 16 (App Router), React 19, MUI 7, Feature-Sliced Design
+- **Frontend**: Grafana App Plugin with React
 - **Observability**: Prometheus, OpenTelemetry tracing, structured logging
 
 ## Getting started

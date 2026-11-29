@@ -57,6 +57,64 @@ or replaced anchor returns 503. Recreating a namespace gives it a fresh UID.
 Agent reads and work derived from AgentGroups validate the enrolled namespace
 and installation UIDs independently.
 
+## Enroll an Agent for Fleet
+
+Enable [OpAMP client certificate authentication](../configuration/#opamp-mutual-tls)
+on every gateway replica and configure the runtime API with MongoDB. Have your
+trusted client CA issue a certificate with the Agent's UUID in the subject
+common name and exactly one Commander scope URI SAN of the form
+`urn:opampcommander:agent:<installation-uid>:collectors:<namespace-uid>`.
+Here `collectors` is the namespace name. Use the current UIDs from the runtime
+identity endpoint. Restrict the CA's signing policy so an Agent cannot request
+another Agent's UUID or a namespace outside its assigned scope.
+
+The gateway validates both UIDs against Kubernetes at admission. The first
+authenticated message for a new UUID pins that scope to the Agent record. A
+subsequent message must use a certificate carrying the same scope. A namespace
+attribute reported in the OpAMP message does not change that binding. A
+namespace recreated with the same name has a new scope. Existing connections
+can still update only the previous record, which has already disappeared from
+Fleet for the new namespace. Reconnecting with a certificate for the previous
+namespace UID fails.
+
+Upgrade all replicas before issuing scoped credentials. Use newly enrolled
+UUIDs for the Fleet rollout and keep the existing dashboard available during
+migration. Legacy Agent records have no verified namespace binding and are
+excluded from Fleet. Commander pins the initial client certificate. Plan
+replacement enrollment with a new UUID for this rollout. In-place rotation via
+native AgentGroups depends on runtime delivery support.
+
+## Read Fleet inventory
+
+On a Mongo-backed installation, trusted workloads can call these private HTTPS
+routes. The Grafana backend checks the signed-in user's Kubernetes RBAC before
+making either call. Protect the routes from direct user access at the network
+boundary. The Helm chart's public ingress exposes only `/api/v1/opamp`.
+
+```text
+GET /api/runtime/v1/namespaces/{name}/agents?installationUID=...&namespaceUID=...
+GET /api/runtime/v1/namespaces/{name}/agents/{instanceUID}?installationUID=...&namespaceUID=...
+```
+
+Both routes require the current installation and namespace UIDs and use them in
+the Mongo query. Use the canonical Agent UUID in the detail path. The list
+supports `limit` from 1 to 100, `q` for an Agent UUID prefix, `connected=true`
+for currently connected Agents, and `continue` from the previous response's
+`metadata.continue` with the same scope and filters. An empty token ends the
+list. Both routes return connection and health status and configuration hashes.
+Detail also supplies the Agent attributes used for AgentGroup selector preview
+in Grafana. Raw configuration and certificate data stay in Commander.
+
+With `database.ddlAuto=false`, the Mongo administrator can create the Fleet
+pagination index on `agents` before enabling the app:
+
+```javascript
+db.agents.createIndex(
+  { "metadata.installationUID": 1, "metadata.namespaceUID": 1, "metadata.namespace": 1, "metadata.instanceUidString": 1 },
+  { partialFilterExpression: { "metadata.installationUID": { $exists: true }, "metadata.namespaceUID": { $exists: true } } }
+)
+```
+
 ## Read an Agent enrollment
 
 On a Mongo-backed installation, the internal endpoint

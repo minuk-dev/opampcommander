@@ -6,14 +6,24 @@ import { App } from './App';
 
 const mockGetList = jest.fn();
 const mockFetch = jest.fn();
+const mockLocation = { pathname: '/a/minukdev-opampcommander-app', search: '' };
 jest.mock('@grafana/runtime', () => ({
   PluginPage: ({ children }: React.PropsWithChildren) => <main>{children}</main>,
   getDataSourceSrv: () => ({ getList: mockGetList }),
   getBackendSrv: () => ({ fetch: mockFetch }),
+  locationService: {
+    getLocation: () => mockLocation,
+    getHistory: () => ({
+      listen: () => () => {},
+      createHref: ({ pathname, search }: { pathname: string; search: string }) => pathname + '?' + search,
+    }),
+  },
 }));
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLocation.pathname = '/a/minukdev-opampcommander-app';
+  mockLocation.search = '';
   mockGetList.mockReturnValue([{ uid: 'commander', name: 'Commander', jsonData: { namespace: 'default' } }]);
 });
 
@@ -69,4 +79,46 @@ test('distinguishes an authorized empty fleet from an error', async () => {
   render(<App />);
   expect(await screen.findByText('No agents found')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+});
+
+test('loads a deep linked Agent from the requested data source', async () => {
+  mockLocation.pathname += '/agents/2d991ea6-df99-42c2-88d0-48f8652d35e5';
+  mockLocation.search = '?source=commander';
+  mockFetch.mockReturnValue(
+    of({
+      data: {
+        name: 'collector-a',
+        uid: '2d991ea6-df99-42c2-88d0-48f8652d35e5',
+        connection: 'Disconnected',
+        configStatus: 'RolledBack',
+        desiredHash: 'desired',
+        reportedHash: 'older',
+      },
+    })
+  );
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'collector-a' })).toBeInTheDocument();
+  expect(screen.getByText('RolledBack')).toBeInTheDocument();
+  expect(screen.getByText(/may be stale/)).toBeInTheDocument();
+  expect(mockFetch).toHaveBeenCalledWith(
+    expect.objectContaining({
+      url: '/api/datasources/uid/commander/resources/agents/2d991ea6-df99-42c2-88d0-48f8652d35e5',
+    })
+  );
+});
+
+test('shows stale controller conditions and hides writes by default', async () => {
+  mockLocation.pathname += '/configuration/agentgroups/collectors';
+  mockFetch.mockReturnValue(
+    of({
+      data: {
+        metadata: { name: 'collectors', namespace: 'default', generation: 4 },
+        status: { conditions: [{ type: 'Ready', status: 'True', observedGeneration: 3 }] },
+      },
+    })
+  );
+  render(<App />);
+  expect(await screen.findByText('Generation 4 · Current status unavailable')).toBeInTheDocument();
+  expect(screen.getByText('Ready True · Generation 3')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit spec' })).not.toBeInTheDocument();
 });

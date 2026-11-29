@@ -45,6 +45,8 @@ const (
 	// would cost more than the writes the fast tier is saving.
 	pendingSuffix = "pending"
 
+	fieldInstallationUID = "installationUID"
+	fieldNamespaceUID    = "namespaceUID"
 	fieldConnected       = "connected"
 	fieldConnectionType  = "connectionType"
 	fieldSequenceNum     = "sequenceNum"
@@ -406,6 +408,8 @@ func (s *Store) recordKey(instanceUID uuid.UUID) string {
 // it decode through the domain's own round-trip instead of a numeric conversion.
 func encodeObservation(liveness *agentmodel.AgentLiveness) []any {
 	return []any{
+		fieldInstallationUID, liveness.InstallationUID,
+		fieldNamespaceUID, liveness.NamespaceUID,
 		fieldConnected, boolToString(liveness.Connected),
 		fieldConnectionType, liveness.ConnectionType.String(),
 		fieldSequenceNum, liveness.SequenceNum,
@@ -429,6 +433,8 @@ func decodeRecord(instanceUID uuid.UUID, fields map[string]string) *agentmodel.A
 
 	return &agentmodel.AgentLiveness{
 		InstanceUID:       instanceUID,
+		InstallationUID:   fields[fieldInstallationUID],
+		NamespaceUID:      fields[fieldNamespaceUID],
 		Connected:         fields[fieldConnected] == "1",
 		ConnectionType:    agentmodel.ConnectionTypeFromString(fields[fieldConnectionType]),
 		SequenceNum:       parseUint(fields[fieldSequenceNum]),

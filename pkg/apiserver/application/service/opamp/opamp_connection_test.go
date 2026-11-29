@@ -18,7 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	connectionstore "github.com/minuk-dev/opampcommander/pkg/apiserver/adapter/secondary/store/inmemory"
+	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/port"
 	agentmodel "github.com/minuk-dev/opampcommander/pkg/apiserver/domain/agent"
+	agentdescription "github.com/minuk-dev/opampcommander/pkg/apiserver/domain/agent/agent"
 	agentport "github.com/minuk-dev/opampcommander/pkg/apiserver/domain/agent/port"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/domain/agent/port/usecasemock"
 	agentservice "github.com/minuk-dev/opampcommander/pkg/apiserver/domain/agent/service"
@@ -212,4 +214,41 @@ func TestClientCertificateReplacementClosesCapturedSocket(t *testing.T) {
 	require.True(t, svc.AuthorizeClientCertificate(t.Context(), uid, newDER))
 	assert.True(t, oldClosed)
 	assert.False(t, newClosed, "the socket using the new certificate must remain open")
+}
+
+func TestClientCertificatePinsNewAgentScope(t *testing.T) {
+	t.Parallel()
+
+	uid := uuid.New()
+	store := &stubAgentUsecase{getResult: agentmodel.NewAgent(uid)}
+	svc := newTestService(t, store, &stubConnectionUsecase{})
+	cert := []byte("client-cert")
+	scope := port.AgentRuntimeScope{InstallationUID: "installation", Namespace: "collectors", NamespaceUID: "namespace"}
+	ctx := port.WithAgentRuntimeScope(t.Context(), scope)
+
+	require.True(t, svc.AuthorizeClientCertificate(ctx, uid, cert))
+	require.NotNil(t, store.saved)
+	require.Equal(t, scope.InstallationUID, store.saved.Metadata.InstallationUID)
+	require.Equal(t, scope.NamespaceUID, store.saved.Metadata.NamespaceUID)
+	require.Equal(t, scope.Namespace, store.saved.Metadata.Namespace)
+	store.saved.Metadata.ResourceVersion = 1
+
+	require.NoError(t, store.saved.ReportDescription(&agentdescription.Description{
+		IdentifyingAttributes:    nil,
+		NonIdentifyingAttributes: map[string]string{"k8s.namespace.name": "another-namespace"},
+	}))
+	require.Equal(t, scope.Namespace, store.saved.Metadata.Namespace)
+	require.True(t, svc.AuthorizeClientCertificate(ctx, uid, cert))
+	require.False(t, svc.AuthorizeClientCertificate(t.Context(), uid, cert))
+
+	changed := scope
+	changed.NamespaceUID = "recreated"
+	require.False(t, svc.AuthorizeClientCertificate(port.WithAgentRuntimeScope(t.Context(), changed), uid, cert))
+
+	store.getResult = agentmodel.NewAgent(uid, agentmodel.WithNamespace(scope.Namespace))
+	store.getResult.Metadata.ResourceVersion = 1
+	store.saved = nil
+
+	require.False(t, svc.AuthorizeClientCertificate(ctx, uid, cert))
+	require.Nil(t, store.saved)
 }

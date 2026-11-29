@@ -29,6 +29,17 @@ class GrafanaChartTest(unittest.TestCase):
         self.assertFalse(any("grafana" in doc["metadata"]["name"] for doc in docs))
         self.assertFalse(any("apps.yaml" in doc.get("data", {}) for doc in docs))
 
+    def test_upgrade_preserves_an_enabled_standalone_ui(self):
+        legacy = ("--set", "web.enabled=true", "--set", "web.apiUrl=https://legacy.example.org")
+        for extra in ((), ("-f", str(PREVIEW))):
+            with self.subTest(extra=extra):
+                docs = self.documents(*extra, *legacy)
+                web_kinds = {
+                    doc["kind"] for doc in docs
+                    if doc["metadata"].get("labels", {}).get("app.kubernetes.io/component") == "web"
+                }
+                self.assertTrue({"Deployment", "Service"}.issubset(web_kinds))
+
     def test_enabled_requires_explicit_plugin_image(self):
         for extra in ([], ["--set", "grafana.image.repository=custom"]):
             result = render("--set", "grafana.enabled=true", *extra)

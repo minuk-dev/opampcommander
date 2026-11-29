@@ -157,6 +157,18 @@ func fleetIndexes() []collectionAndIndexes {
 				},
 				{
 					Keys: bson.D{
+						{Key: runtimeInstallationField, Value: 1},
+						{Key: runtimeNamespaceField, Value: 1},
+						{Key: "metadata.namespace", Value: 1},
+						{Key: runtimeAgentSortField, Value: 1},
+					},
+					Options: options.Index().SetPartialFilterExpression(bson.M{
+						runtimeInstallationField: bson.M{"$exists": true},
+						runtimeNamespaceField:    bson.M{"$exists": true},
+					}),
+				},
+				{
+					Keys: bson.D{
 						{Key: "metadata.description.identifyingAttributes.key", Value: 1},
 						{Key: "metadata.description.identifyingAttributes.value", Value: 1},
 					},

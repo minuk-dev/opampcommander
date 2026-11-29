@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/port"
+	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/usecase"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/ginutil"
 )
 
@@ -44,6 +45,7 @@ type Controller struct {
 	config      Config
 	client      kubernetes.Interface
 	enrollments port.AgentEnrollmentStore
+	fleet       usecase.AgentRuntimeReader
 }
 
 // NewController checks the live installation anchor before serving runtime requests.
@@ -55,7 +57,7 @@ func NewController(
 		return nil, fmt.Errorf("runtime installation: %w", err)
 	}
 
-	return &Controller{config: config, client: client, enrollments: enrollments}, nil
+	return &Controller{config: config, client: client, enrollments: enrollments, fleet: nil}, nil
 }
 
 // Register installs the internal runtime read endpoints.
@@ -69,6 +71,30 @@ func (c *Controller) Register(engine *gin.Engine) {
 	if c.enrollments != nil {
 		engine.GET(agentEnrollmentPath, c.agentEnrollment)
 	}
+
+	if c.fleet != nil {
+		engine.GET(runtimeAgentPath, c.listAgents)
+		engine.GET(runtimeAgentPath+"/:instanceUID", c.getAgent)
+	}
+}
+
+// SetAgentRuntimeReader enables the private Fleet endpoints on an installation with scoped storage.
+func (c *Controller) SetAgentRuntimeReader(reader usecase.AgentRuntimeReader) {
+	c.fleet = reader
+}
+
+// VerifyAgentRuntimeScope checks the live ownership represented in an already CA-verified certificate.
+func (c *Controller) VerifyAgentRuntimeScope(ctx context.Context, scope port.AgentRuntimeScope) bool {
+	if c == nil || c.fleet == nil || scope.InstallationUID != c.config.InstallationUID {
+		return false
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+
+	namespace, status := c.lookupNamespace(ctx, scope.Namespace)
+
+	return status == http.StatusOK && string(namespace.UID) == scope.NamespaceUID
 }
 
 func (c *Controller) namespace(ctx *gin.Context) {
@@ -88,34 +114,42 @@ func (c *Controller) namespace(ctx *gin.Context) {
 }
 
 func (c *Controller) requestNamespace(requestContext context.Context, ctx *gin.Context) *corev1.Namespace {
-	err := checkInstallation(requestContext, c.config, c.client)
-	if err != nil {
-		ginutil.ProblemResponse(ctx, http.StatusServiceUnavailable, "Runtime installation unavailable")
-
-		return nil
+	namespace, status := c.lookupNamespace(requestContext, ctx.Param("namespace"))
+	switch status {
+	case http.StatusOK:
+		return namespace
+	case http.StatusNotFound:
+		ginutil.ProblemResponse(ctx, status, "Namespace unavailable")
+	case http.StatusForbidden:
+		ginutil.ProblemResponse(ctx, status, "Namespace is not assigned to this installation")
+	default:
+		ginutil.ProblemResponse(ctx, status, "Runtime installation or namespace lookup unavailable")
 	}
 
-	namespace, err := c.client.CoreV1().Namespaces().Get(requestContext, ctx.Param("namespace"), metav1.GetOptions{})
+	return nil
+}
+
+func (c *Controller) lookupNamespace(ctx context.Context, name string) (*corev1.Namespace, int) {
+	err := checkInstallation(ctx, c.config, c.client)
+	if err != nil {
+		return nil, http.StatusServiceUnavailable
+	}
+
+	namespace, err := c.client.CoreV1().Namespaces().Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		ginutil.ProblemResponse(ctx, http.StatusNotFound, "Namespace unavailable")
-
-		return nil
+		return nil, http.StatusNotFound
 	}
 
 	if err != nil {
-		ginutil.ProblemResponse(ctx, http.StatusServiceUnavailable, "Namespace lookup unavailable")
-
-		return nil
+		return nil, http.StatusServiceUnavailable
 	}
 
 	if namespace.UID == "" || namespace.DeletionTimestamp != nil ||
 		namespace.Labels["opampcommander.io/installation-uid"] != c.config.InstallationUID {
-		ginutil.ProblemResponse(ctx, http.StatusForbidden, "Namespace is not assigned to this installation")
-
-		return nil
+		return nil, http.StatusForbidden
 	}
 
-	return namespace
+	return namespace, http.StatusOK
 }
 
 // VerifyInstallation checks that the configured identity matches the live anchor.

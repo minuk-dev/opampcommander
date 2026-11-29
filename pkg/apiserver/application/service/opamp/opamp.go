@@ -14,6 +14,7 @@ import (
 	"github.com/open-telemetry/opamp-go/protobufs"
 	"github.com/open-telemetry/opamp-go/server/types"
 
+	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/port"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/usecase"
 	agentmodel "github.com/minuk-dev/opampcommander/pkg/apiserver/domain/agent"
 	modelagent "github.com/minuk-dev/opampcommander/pkg/apiserver/domain/agent/agent"
@@ -198,11 +199,15 @@ func (s *Service) OnMessage(
 	conn types.Connection,
 	message *protobufs.AgentToServer,
 ) *protobufs.ServerToAgent {
-	uid := uuid.UUID(message.GetInstanceUid())
+	uid, err := uuid.FromBytes(message.GetInstanceUid())
+	if err != nil || uid == uuid.Nil {
+		return s.createErrorServerToAgent(uuid.Nil, protobufs.ServerErrorResponseType_ServerErrorResponseType_BadRequest,
+			"invalid agent instance UID")
+	}
 
 	var response *protobufs.ServerToAgent
 
-	err := s.connectionStore.WithinSession(ctx, uid, func(ctx context.Context) error {
+	err = s.connectionStore.WithinSession(ctx, uid, func(ctx context.Context) error {
 		response = s.onMessage(ctx, conn, message)
 
 		return nil
@@ -278,6 +283,17 @@ func (s *Service) authorizeClientCertificate(ctx context.Context, uid uuid.UUID,
 		return false
 	}
 
+	scope := port.AgentRuntimeScopeFromContext(ctx)
+	if scope != (port.AgentRuntimeScope{}) && agent.Metadata.ResourceVersion == 0 {
+		agent.Metadata.Namespace = scope.Namespace
+		agent.Metadata.InstallationUID = scope.InstallationUID
+		agent.Metadata.NamespaceUID = scope.NamespaceUID
+	}
+
+	if !agentMatchesRuntimeScope(agent, scope) {
+		return false
+	}
+
 	if certutil.MatchesSHA256Fingerprint(certDER, agent.Status.ActiveClientCertificateHash) {
 		return true
 	}
@@ -326,6 +342,21 @@ func (s *Service) onMessage(
 	)
 	logger.Info("start")
 
+	agent, err := s.agentUsecase.GetOrCreateAgent(ctx, instanceUID)
+	if err != nil {
+		logger.Error("failed to get agent", slog.String("error", err.Error()))
+
+		return s.createErrorServerToAgent(instanceUID,
+			protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable,
+			"failed to load agent state")
+	}
+
+	if !agentMatchesRuntimeScope(agent, port.AgentRuntimeScopeFromContext(ctx)) {
+		return s.createErrorServerToAgent(instanceUID,
+			protobufs.ServerErrorResponseType_ServerErrorResponseType_BadRequest,
+			"agent runtime scope does not match the verified transport")
+	}
+
 	if response := s.handleInstanceUIDConflict(ctx, logger, conn, instanceUID); response != nil {
 		return response
 	}
@@ -335,17 +366,6 @@ func (s *Service) onMessage(
 	currentServer, err := s.serverIdentityProvider.CurrentServer(ctx)
 	if err != nil {
 		logger.Warn("failed to get current server", slog.String("error", err.Error()))
-	}
-
-	agent, err := s.agentUsecase.GetOrCreateAgent(ctx, instanceUID)
-	if err != nil {
-		logger.Error("failed to get agent", slog.String("error", err.Error()))
-
-		// The server could not load the agent's state, so it cannot process this message.
-		// Signal it as Unavailable (a transient server-side failure) so the agent retries.
-		return s.createErrorServerToAgent(instanceUID,
-			protobufs.ServerErrorResponseType_ServerErrorResponseType_Unavailable,
-			"failed to load agent state")
 	}
 
 	// Capture a single timestamp so the throttle window is anchored on message
@@ -390,6 +410,16 @@ func (s *Service) onMessage(
 	logger.Info("end successfully")
 
 	return response
+}
+
+func agentMatchesRuntimeScope(agent *agentmodel.Agent, scope port.AgentRuntimeScope) bool {
+	if scope == (port.AgentRuntimeScope{}) {
+		return agent.Metadata.InstallationUID == "" && agent.Metadata.NamespaceUID == ""
+	}
+
+	return scope.Namespace != "" && scope.InstallationUID != "" && scope.NamespaceUID != "" &&
+		agent.Metadata.Namespace == scope.Namespace && agent.Metadata.InstallationUID == scope.InstallationUID &&
+		agent.Metadata.NamespaceUID == scope.NamespaceUID
 }
 
 func (s *Service) replacedConnection(ctx context.Context, uid uuid.UUID) *agentmodel.Connection {

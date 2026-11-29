@@ -2,7 +2,7 @@
 
 Deploys the [OpAMP Commander](https://github.com/minuk-dev/opampcommander)
 apiserver — the server OpenTelemetry collectors connect to over OpAMP — and,
-optionally, the Next.js web dashboard.
+optionally, Grafana with the Commander App Plugin and the legacy web dashboard.
 
 ## Quick start
 
@@ -27,11 +27,15 @@ Verify a release with the bundled connectivity test:
 helm test opampcommander --namespace opampcommander
 ```
 
-## Optional Grafana preview
+## Optional Grafana
+
+Keep `web.enabled` and `web.apiUrl` in releases that already run the
+legacy dashboard. Its backend and image should stay pinned during the Grafana
+rehearsal. See the [cutover procedure](../../../docs/content/en/docs/grafana-migration.md#validate-and-upgrade).
 
 Grafana is disabled by default. Enabling it uses the pinned Grafana community
 subchart and requires Kubernetes >=1.25. It provisions the Commander app and
-preview data source in organization 1. Configure an upstream URL and namespace before querying.
+data source in organization 1. Configure OIDC and namespace RBAC before querying.
 The default data source is unconfigured and reports a configuration error.
 
 Build a Grafana image containing the plugin before enabling it:
@@ -59,13 +63,13 @@ kubectl -n commander get secret commander-grafana \
 ```
 
 The example explicitly allows the two unsigned preview plugin IDs. Use signed
-plugins for production; signing and release publishing are tracked in #809.
+plugins for production.
 There is no published Commander Grafana image yet. `make image` builds for the
 local Docker architecture; build/push the image for your cluster's architecture.
 Custom images must retain the bundled plugin at `/opt/opampcommander/plugins` so
 Grafana's data volume cannot hide it. No plugins are downloaded at startup.
 
-Configure the existing data-source entry. When an access-controlled proxy requires a bearer token, mount it from a Secret:
+Configure Grafana OIDC and namespace roles using the [migration guide](../../../docs/content/en/docs/grafana-migration.md). Then provision the data source. For a private upstream that also requires a bearer token, mount it from a Secret:
 
 ```yaml
 grafana:
@@ -86,14 +90,17 @@ grafana:
           editable: false
           jsonData:
             url: https://commander.example.com
-            namespace: default
+            kubernetesURL: https://kubernetes.default.svc
+            kubernetesCA: |
+              <Kubernetes API CA PEM>
+            oauthPassThru: true
+            namespace: collectors
+            namespaceUID: "<collectors Namespace UID>"
           secureJsonData:
             token: $COMMANDER_ACCESS_TOKEN
 ```
 
-The Secret must exist in the Grafana namespace. Its token needs `agent:LIST` in
-the configured namespace. Restart Grafana after rotating the Secret so provisioning
-reads the replacement token. Automated machine-token renewal remains in #806.
+The optional Secret must exist in the Grafana namespace. Restart Grafana after rotating it so provisioning reads the replacement token. Kubernetes authorizes each request with the Grafana user’s OIDC identity.
 
 All `grafana.*` values pass through to the [community chart](https://github.com/grafana-community/helm-charts/tree/main/charts/grafana).
 Set `grafana.image.registry`, `repository` and `tag` for your registry. Anonymous
@@ -273,8 +280,8 @@ changed ones:
 | `apiserver.serviceMonitor.enabled` | `false` | Prometheus Operator scrape config |
 | `apiserver.autoscaling.enabled` | `false` | HPA for the apiserver |
 | `web.enabled` | `false` | Deploy the legacy dashboard |
-| `web.apiUrl` | `""` | Required legacy backend URL if the legacy dashboard is enabled |
-| `web.ingress.enabled` | `false` | Expose the dashboard |
+| `web.apiUrl` | `""` | URL of the legacy backend. Required when the dashboard is enabled. |
+| `web.ingress.enabled` | `false` | Expose the legacy dashboard |
 
 ## Development
 

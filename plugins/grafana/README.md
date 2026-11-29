@@ -1,8 +1,67 @@
 # OpAMP Commander for Grafana
 
-Development foundation for the read-only fleet visibility milestone [#803](https://github.com/minuk-dev/opampcommander/issues/803).
+The Grafana App Plugin provides namespace-scoped fleet status, Agent details,
+and Kubernetes configuration. See the [standalone UI migration guide](../../docs/content/en/docs/grafana-migration.md)
+for the workflow inventory and Kubernetes RoleBinding examples.
 
-This draft queries the Commander REST API through the Grafana Go backend and displays a namespace's agents, connection state, reported health and last-report timestamp. Credentials stay in Grafana's encrypted data-source settings. This is current-state visibility, not time-series history.
+## Install and upgrade
+
+Use Grafana 13.2 or newer. CI checks the supported packaging on 13.2.0 and
+13.2.3. With Node.js 24 LTS and Go, run `npm ci && make build` in this
+directory. Install the whole `dist/` directory in Grafana's plugin directory
+as `minukdev-opampcommander-app`, preserving its nested data source and Linux
+amd64/arm64 binaries. Sign the plugin for production according to Grafana's
+[plugin signing requirements](https://grafana.com/developers/plugin-tools/publish-a-plugin/sign-a-plugin).
+For isolated development, explicitly allow the unsigned app and data source
+IDs `minukdev-opampcommander-app,minukdev-opampcommander-datasource`.
+
+Enable the app in Grafana or provision it using
+[`provisioning/plugins/apps.yaml`](provisioning/plugins/apps.yaml). Restart
+Grafana after installation, after replacing the whole plugin directory during
+an upgrade, and after any manifest change. For Kubernetes deployments, the
+[Commander Helm chart](../../deploy/charts/opampcommander/README.md#optional-grafana)
+can deploy a Grafana image containing the app.
+
+## Connect Kubernetes and Commander
+
+Configure Grafana with an OIDC provider whose ID token Kubernetes accepts.
+Choose an **OpAMP Commander** data source per namespace and set:
+
+| Setting | Value |
+| --- | --- |
+| Forward OAuth Identity | Enable for OAuth sessions. |
+| Kubernetes API URL | Trusted HTTPS Kubernetes API endpoint for Commander's cluster. |
+| Kubernetes CA certificate | PEM CA if the Kubernetes endpoint uses a private CA. |
+| Namespace | Kubernetes namespace managed by Commander. |
+| Commander URL | Private HTTPS Commander service or access-controlled HTTPS proxy for the fleet views. |
+| Namespace UID | `kubectl get namespace <name> -o jsonpath='{.metadata.uid}'`. |
+| Enable configuration writes | Off by default. Kubernetes checks the caller's permission for each operation. |
+
+A private CA for Commander can be configured separately. An upstream access
+token is optional and applies only to the private Commander service. Store
+it in Grafana's encrypted data source settings. Grafana sends the OIDC ID token
+only to Kubernetes. Kubernetes permissions come from the user's actual
+identity. Grafana needs no Kubernetes ServiceAccount credential. Keep Grafana
+Enterprise query and resource caching disabled for Commander data sources so
+each request reaches the user's Kubernetes authorization check.
+[Grafana data source caching](https://grafana.com/docs/grafana/latest/administration/data-source-management/#query-and-resource-caching).
+
+Production Fleet uses a Mongo-backed Commander runtime serving
+`GET /api/runtime/v1/namespaces/{name}/agents` and its `/{instanceUID}`
+detail route. Grafana obtains the installation UID and checks the configured
+namespace UID through the [runtime identity endpoint](../../docs/content/en/docs/runtime-authentication.md).
+It sends both UIDs to Fleet and verifies the UIDs on every Agent record. Enroll
+Agents with the scope-bound client certificates documented in the runtime guide
+before rehearsing the Grafana cutover. Keep the legacy web dashboard available
+until the OAuth and Kubernetes RBAC checks pass in your deployment.
+
+The fleet displays up to 100 Agents per page, with a 10-second timeout and a
+4 MiB upstream response cap. Detail displays selected identities and status
+fields, including configuration acknowledgment. Raw effective configuration,
+resolved secrets and upstream error bodies stay outside the browser.
+Configuration lists use metadata only. Details show the declared spec and
+current conditions. Store confidential inputs in Kubernetes Secrets and use
+references in CRs.
 
 ## Local fleet demo
 
@@ -39,56 +98,11 @@ and 64 MiB per demo Collector. These are GC targets. The demo also caps Grafana 
 (`GRAFANA_DEMO_MEMORY_LIMIT` overrides the container limit). Unrelated Grafana data-source
 backends are disabled in this disposable demo to keep it usable on small Docker VMs.
 
-## Connect an existing Commander
+## Development checks
 
-Add an OpAMP Commander data source in Grafana Connections. Configure its base
-URL and namespace, then use **Save & test**. Connect through a private
-Commander Service or an access-controlled proxy. Set an access token only
-when the configured upstream requires bearer credentials. Grafana stores the
-token in its encrypted data-source settings.
+Run `npm ci && make check && make build` in this directory. Run `make serve`,
+then `npm run e2e` to check the unconfigured Grafana app. The demo uses a
+disposable local server and explicitly provisions a data source in demo mode.
 
-Everyone who can query the data source can view Agents in its configured
-namespace. Limit data-source access in Grafana and restrict network access to
-the Commander backend. Queries retain the administrator-configured host,
-namespace and HTTP method. The backend rejects redirects and exports selected
-Agent status fields. HTTPS is required except when HTTP is explicitly
-enabled in trusted development.
-
-Fleet overview offers a data-source picker, Refresh, Next page and First page.
-Each request reads at most 100 agents, with a 10-second timeout and 4 MiB response
-cap. Counts describe the displayed page, not the whole fleet. Health is the last
-reported value and may be old for a disconnected agent; unsupported/missing
-health remains Unknown. Large management-API payloads can exceed the response
-cap until #804 provides a compact read projection.
-
-For the unconfigured-plugin smoke test, run `npm ci && make serve` from this
-directory, then `npm run e2e`. It must show a configuration error rather than
-invented fleet data. `make check` runs frontend/backend checks. After changing a
-manifest or Go backend, `make serve` rebuilds and recreates Grafana. Stop a live
-demo first with the root `make grafana-demo-stop` before switching environments.
-
-## Layout and builds
-
-- `src/module.tsx`: app entry point and preview page.
-- `src/datasource/`: nested data source, with its own manifest and entry point.
-- `pkg/`: Go data-source process; no dependency on the Commander server module.
-- `.config/`: unmodified build configuration generated by `@grafana/create-plugin` 7.13.0.
-- `Magefile.go`: Grafana SDK backend build targets. `make backend` produces Linux amd64/arm64 executables in `dist/datasource/`.
-- `provisioning/`: local app/data-source provisioning.
-
-The frontend uses Grafana 13.2.3 packages with React 19. Both manifests require Grafana >=13.2.0; CI smoke-tests 13.2.0 and 13.2.3. Versions outside this matrix are not yet validated. `make build` produces the app in `dist/` with the nested data source and its backend binaries. Production signing and ZIP release automation belong to #809.
-
-The root server and `web/` builds remain independent of this package. Run checks from this directory; the separate `go.mod` intentionally excludes plugin packages from the root Go test command. CI lives at the repository root in `.github/workflows/grafana-ci.yaml`.
-
-## Remaining work
-
-| Issue | Work |
-| --- | --- |
-| [#804](https://github.com/minuk-dev/opampcommander/issues/804) | Read contract and remote-config acknowledgment |
-| [#805](https://github.com/minuk-dev/opampcommander/issues/805) | Development environment and demo verification |
-| [#806](https://github.com/minuk-dev/opampcommander/issues/806) | Secure API access and machine authentication using #683 |
-| [#807](https://github.com/minuk-dev/opampcommander/issues/807) | Bounded queries, pagination and DataFrames |
-| [#808](https://github.com/minuk-dev/opampcommander/issues/808) | Fleet dashboard and agent detail |
-| [#809](https://github.com/minuk-dev/opampcommander/issues/809) | Release verification, signing and packaging |
-
-The backend owns credentials and exposes selected status fields only. Credentials belong in `secureJsonData`; raw configurations and secrets must never become dashboard frames. Grafana data-source permissions and the configured namespace define fleet visibility. The production connection test must read an authorized resource as well as the public ping/version endpoints.
+The Go plugin module is separate from the server. Frontend builds use webpack
+and the SDK's Mage targets install the binaries under `dist/datasource/`.

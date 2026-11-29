@@ -10,6 +10,9 @@ test('Viewer sees a setup error for an unconfigured data source', async ({ gotoA
   await expect(overview.getByText(/configure a Commander URL/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('preview.png'), fullPage: true });
+  await overview.getByRole('navigation', { name: 'Commander' }).getByRole('link', { name: 'Configuration' }).click();
+  await expect(overview.getByRole('heading', { name: 'Configuration' })).toBeVisible();
+  await expect(overview.getByText(/enable Forward OAuth Identity/)).toBeVisible();
 });
 
 test('nested backend rejects unconfigured queries', async ({ request, readProvisionedDataSource }) => {

@@ -19,6 +19,9 @@ import (
 type AgentLiveness struct {
 	// InstanceUID identifies the agent this record belongs to.
 	InstanceUID uuid.UUID
+	// Scope fences asynchronous write-through from an unverified or different enrollment.
+	InstallationUID string
+	NamespaceUID    string
 	// Connected mirrors [AgentStatus.Connected].
 	Connected bool
 	// ConnectionType mirrors [AgentStatus.ConnectionType].
@@ -49,6 +52,8 @@ func NewAgentLivenessFromAgent(agent *Agent) *AgentLiveness {
 
 	return &AgentLiveness{
 		InstanceUID:       agent.Metadata.InstanceUID,
+		InstallationUID:   agent.Metadata.InstallationUID,
+		NamespaceUID:      agent.Metadata.NamespaceUID,
 		Connected:         agent.Status.Connected,
 		ConnectionType:    agent.Status.ConnectionType,
 		SequenceNum:       agent.Status.SequenceNum,
@@ -77,7 +82,8 @@ func (l *AgentLiveness) IsFresherThan(agent *Agent) bool {
 		return false
 	}
 
-	return l.LastReportedAt.After(agent.Status.LastReportedAt)
+	return l.InstallationUID == agent.Metadata.InstallationUID && l.NamespaceUID == agent.Metadata.NamespaceUID &&
+		l.LastReportedAt.After(agent.Status.LastReportedAt)
 }
 
 // ApplyTo overlays the liveness record onto a persisted agent document, so reads

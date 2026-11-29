@@ -38,6 +38,8 @@ type AgentMetadata struct {
 	InstanceUID        bson.Binary              `bson:"instanceUid"`
 	InstanceUIDString  string                   `bson:"instanceUidString"` // String representation for searching
 	Namespace          string                   `bson:"namespace"`
+	InstallationUID    string                   `bson:"installationUID,omitempty"`
+	NamespaceUID       string                   `bson:"namespaceUID,omitempty"`
 	ResourceVersion    int64                    `bson:"resourceVersion"` // Optimistic-concurrency token
 	Capabilities       *AgentCapabilities       `bson:"capabilities,omitempty"`
 	Description        *AgentDescription        `bson:"description,omitempty"`
@@ -99,6 +101,7 @@ type AgentStatus struct {
 	EffectiveConfig             *AgentEffectiveConfig          `bson:"effectiveConfig,omitempty"`
 	PackageStatuses             *AgentPackageStatuses          `bson:"packageStatuses,omitempty"`
 	ComponentHealth             *AgentComponentHealth          `bson:"componentHealth,omitempty"`
+	HealthReported              bool                           `bson:"healthReported,omitempty"`
 	AvailableComponents         *AgentAvailableComponents      `bson:"availableComponents,omitempty"`
 	RemoteConfigStatus          *AgentRemoteConfigStatus       `bson:"remoteConfigStatus,omitempty"`
 	ConnectionSettingsStatus    *AgentConnectionSettingsStatus `bson:"connectionSettingsStatus,omitempty"`
@@ -309,6 +312,8 @@ func (metadata *AgentMetadata) ToDmain() agentmodel.AgentMetadata {
 	return agentmodel.AgentMetadata{
 		InstanceUID:     uuid.UUID(metadata.InstanceUID.Data),
 		Namespace:       metadata.Namespace,
+		InstallationUID: metadata.InstallationUID,
+		NamespaceUID:    metadata.NamespaceUID,
 		ResourceVersion: metadata.ResourceVersion,
 		//exhaustruct:ignore
 		Description:  mo.PointerToOption(metadata.Description.ToDomain()).OrElse(agent.Description{}),
@@ -362,6 +367,7 @@ func (status *AgentStatus) ToDomain() agentmodel.AgentStatus {
 
 	return agentmodel.AgentStatus{
 		ActiveClientCertificateHash: status.ActiveClientCertificateHash,
+		HealthReported:              status.HealthReported,
 		EffectiveConfig: mo.PointerToOption(status.EffectiveConfig.ToDomain()).OrElse(
 			//exhaustruct:ignore
 			agentmodel.AgentEffectiveConfig{},
@@ -607,6 +613,8 @@ func AgentFromDomain(agent *agentmodel.Agent) *Agent {
 			},
 			InstanceUIDString:  agent.Metadata.InstanceUID.String(),
 			Namespace:          agent.Metadata.Namespace,
+			InstallationUID:    agent.Metadata.InstallationUID,
+			NamespaceUID:       agent.Metadata.NamespaceUID,
 			ResourceVersion:    agent.Metadata.ResourceVersion,
 			Capabilities:       AgentCapabilitiesFromDomain(&agent.Metadata.Capabilities),
 			Description:        AgentDescriptionFromDomain(&agent.Metadata.Description),
@@ -623,6 +631,7 @@ func AgentFromDomain(agent *agentmodel.Agent) *Agent {
 			EffectiveConfig:             AgentEffectiveConfigFromDomain(&agent.Status.EffectiveConfig),
 			PackageStatuses:             AgentPackageStatusesFromDomain(&agent.Status.PackageStatuses),
 			ComponentHealth:             AgentComponentHealthFromDomain(&agent.Status.ComponentHealth),
+			HealthReported:              agent.Status.HealthReported,
 			AvailableComponents:         AgentAvailableComponentsFromDomain(&agent.Status.AvailableComponents),
 			RemoteConfigStatus:          AgentRemoteConfigStatusFromDomain(&agent.Status.RemoteConfigStatus),
 			ConnectionSettingsStatus: &AgentConnectionSettingsStatus{

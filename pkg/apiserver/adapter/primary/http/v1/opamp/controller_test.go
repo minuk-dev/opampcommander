@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -23,6 +24,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/adapter/primary/http/v1/opamp"
+	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/port"
 	"github.com/minuk-dev/opampcommander/pkg/testutil"
 )
 
@@ -39,9 +41,12 @@ type spyUsecase struct {
 	lastIsWebSocket          bool
 	onMessageCalls           int
 	rejectClientCertificate  bool
+	certificateScope         port.AgentRuntimeScope
 }
 
-func (s *spyUsecase) AuthorizeClientCertificate(_ context.Context, _ uuid.UUID, _ []byte) bool {
+func (s *spyUsecase) AuthorizeClientCertificate(ctx context.Context, _ uuid.UUID, _ []byte) bool {
+	s.certificateScope = port.AgentRuntimeScopeFromContext(ctx)
+
 	return !s.rejectClientCertificate
 }
 
@@ -90,6 +95,14 @@ func TestController_ClientCertificateIdentity(t *testing.T) {
 	require.NotNil(t, response.GetErrorResponse())
 	assert.Equal(t, 0, spy.onMessageCalls)
 
+	zero := uuid.Nil
+	cert.Subject.CommonName = zero.String()
+	response = callbacks.OnMessage(t.Context(), nil, &protobufs.AgentToServer{InstanceUid: zero[:]})
+	require.NotNil(t, response.GetErrorResponse())
+	assert.Equal(t, 0, spy.onMessageCalls)
+
+	cert.Subject.CommonName = uid.String()
+
 	spy.rejectClientCertificate = true
 	response = callbacks.OnMessage(t.Context(), nil, &protobufs.AgentToServer{InstanceUid: uid[:]})
 	require.NotNil(t, response.GetErrorResponse())
@@ -98,6 +111,42 @@ func TestController_ClientCertificateIdentity(t *testing.T) {
 
 	callbacks.OnMessage(t.Context(), nil, &protobufs.AgentToServer{InstanceUid: uid[:]})
 	assert.Equal(t, 1, spy.onMessageCalls)
+}
+
+func TestController_RuntimeCertificateScope(t *testing.T) {
+	t.Parallel()
+
+	uid := uuid.New()
+	uri, err := url.Parse("urn:opampcommander:agent:installation:collectors:namespace")
+	require.NoError(t, err)
+
+	cert := &x509.Certificate{Subject: pkix.Name{CommonName: uid.String()}, URIs: []*url.URL{uri}}
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/opamp", nil)
+	request.TLS = &tls.ConnectionState{
+		PeerCertificates: []*x509.Certificate{cert}, VerifiedChains: [][]*x509.Certificate{{cert}},
+	}
+	spy := &spyUsecase{}
+	controller := opamp.NewController(spy, slog.Default(), 0, false)
+	controller.RequireClientCertificate = true
+	require.False(t, controller.OnConnecting(request).Accept)
+
+	want := port.AgentRuntimeScope{InstallationUID: "installation", Namespace: "collectors", NamespaceUID: "namespace"}
+	controller.VerifyAgentRuntimeScope = func(_ context.Context, scope port.AgentRuntimeScope) bool {
+		return scope == want
+	}
+	response := controller.OnConnecting(request)
+	require.True(t, response.Accept)
+	response.ConnectionCallbacks.OnMessage(t.Context(), nil, &protobufs.AgentToServer{InstanceUid: uid[:]})
+	require.Equal(t, want, spy.certificateScope)
+	require.Equal(t, 1, spy.onMessageCalls)
+
+	cert.URIs = append(cert.URIs, uri)
+
+	require.Equal(t, http.StatusUnauthorized, controller.OnConnecting(request).HTTPStatusCode)
+
+	cert.URIs = []*url.URL{{Scheme: "urn", Opaque: "opampcommander:agent:installation:collectors:old-namespace"}}
+
+	require.Equal(t, http.StatusUnauthorized, controller.OnConnecting(request).HTTPStatusCode)
 }
 
 func (s *spyUsecase) OnConnectionClose(_ opamptypes.Connection) {}

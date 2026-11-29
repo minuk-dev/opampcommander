@@ -195,9 +195,8 @@ reaches the listener, rather than terminating that connection at the ingress.
 
 Remove the old `auth` section, `AUTH_*` settings, and User or Role manifests
 from custom bootstrap directories. Route user management through the
-Kubernetes API. Helm defaults leave the legacy dashboard disabled. If your
-existing release explicitly enables it, provide a separate legacy backend
-or set `web.enabled: false`.
+Kubernetes API. Follow the [Grafana migration guide](../grafana-migration/)
+when upgrading from the standalone dashboard.
 
 ### TLS at the apiserver
 
@@ -219,8 +218,9 @@ ServiceMonitor for this topology.
 
 ## Grafana migration
 
-Use the [standalone web migration checklist](../grafana-migration/) to map
-existing workflows and rehearse retiring the standalone service.
+Use the [Grafana migration guide](../grafana-migration/) to configure
+OIDC and rehearse the transition. Preserve the standalone Deployment and its
+legacy backend for existing users until the Fleet and namespace access checks pass.
 
 ## Configuration
 
