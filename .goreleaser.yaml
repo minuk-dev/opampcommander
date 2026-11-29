@@ -8,8 +8,7 @@
 
 version: 2
 
-# Keep in lockstep with scripts/version.sh — the web workflow computes the
-# snapshot tag without goreleaser, so the format must be reproducible.
+# Keep the snapshot tag in sync with scripts/version.sh for the Helm release.
 snapshot:
   version_template: "{{ incpatch .Version }}-SNAPSHOT-{{ .ShortCommit }}"
 

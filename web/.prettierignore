@@ -1,9 +1,0 @@
-node_modules
-.next
-.turbo
-out
-build
-coverage
-package-lock.json
-public
-next-env.d.ts

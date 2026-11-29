@@ -62,5 +62,6 @@ func TestGoingAwayFrame(t *testing.T) {
 	frame := websocketutil.GoingAwayFrame()
 	assert.Equal(t, []byte{0x88, 0x02, 0x03, 0xe9}, frame)
 	frame[0] = 0
+
 	assert.Equal(t, []byte{0x88, 0x02, 0x03, 0xe9}, websocketutil.GoingAwayFrame())
 }

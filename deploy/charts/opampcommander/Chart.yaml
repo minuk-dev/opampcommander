@@ -1,6 +1,6 @@
 apiVersion: v2
 name: opampcommander
-description: OpAMP Commander — an OpAMP server for managing OpenTelemetry collectors, with an optional Grafana App Plugin and legacy web support
+description: OpAMP Commander — an OpAMP server for managing OpenTelemetry collectors, with an optional Grafana App Plugin
 type: application
 # Chart version. Bumped independently of the application version; the release
 # workflow overrides both with the git tag when publishing.

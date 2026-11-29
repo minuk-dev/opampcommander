@@ -1,14 +1,15 @@
 ---
 title: Move standalone web workflows to Grafana
 description: Configure Grafana OIDC and Kubernetes RBAC, then retire the standalone UI
+aliases: ["/docs/web/"]
 ---
 
 Open **OpAMP Commander** in Grafana or go to
 `/a/minukdev-opampcommander-app` on your Grafana instance. The
 [plugin installation guide](https://github.com/minuk-dev/opampcommander/blob/main/plugins/grafana/README.md)
-covers existing Grafana instances and the Commander Helm chart. Keep the
-standalone web deployment enabled for existing users until the production
-Fleet and namespace access checks below pass.
+covers existing Grafana instances and the Commander Helm chart. Releases that
+still serve the standalone UI should complete the cutover checks below before
+upgrading to a chart that removes it.
 
 | Standalone workflow | Grafana or Kubernetes workflow |
 | --- | --- |
@@ -82,8 +83,9 @@ acknowledgment before cutting over. [AgentGroup runtime delivery tracking](https
 
 ## Validate and upgrade
 
-1. Keep the current `web.enabled: true`, legacy backend endpoint, and image
-   tag in your release values while provisioning Grafana alongside it.
+1. Record the current chart version, Helm revision, release values and image
+   tags for rollback. Keep the existing release in service while you set up
+   Grafana alongside it.
 2. Enable the Commander runtime API with MongoDB and enroll a rehearsal Agent
    using a scope-bound OpAMP client certificate. Verify the private Fleet list
    and detail routes for that Agent. [Fleet API and enrollment](../runtime-authentication/)
@@ -92,10 +94,12 @@ acknowledgment before cutting over. [AgentGroup runtime delivery tracking](https
    that authorized list, detail and configuration requests succeed and the
    other user sees denials for the same data source. Test changes separately
    if you enable writes. The browser suite below checks the read boundary.
-4. After those checks pass without the standalone service in the rehearsal,
-   update bookmarks and set `web.enabled: false` in production. Keep the
-   previous values and images for rollback. Retire the source and release jobs
-   in a separate change after the cutover.
+4. After the rehearsal passes with the standalone service disabled, update
+   bookmarks, remove the top-level `web` settings from your values file, and
+   upgrade the production release with those values. Helm removes the
+   standalone resources it previously managed. If you need to restore the
+   dashboard, roll back to the recorded Helm revision and retain access to
+   its images and backend.
 
 ### Run the two-user read checks
 

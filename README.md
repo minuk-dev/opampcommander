@@ -17,8 +17,7 @@ See the [Grafana migration guide](docs/content/en/docs/grafana-migration.md) for
 | **apiserver** | `cmd/apiserver` | Terminates OpAMP connections and serves a private runtime API. |
 | **Operator** | `operator/` | Reconciles Kubernetes resources such as AgentGroups. |
 | **kubectl opamp** | `cmd/kubectl-opamp` | Uses the Kubernetes API and the selected kubeconfig. |
-| **Legacy web** | `web/` | Existing deployments using a separate legacy backend. |
-| **Grafana App Plugin** | `plugins/grafana/` | Kubernetes configuration and Fleet migration. |
+| **Grafana App Plugin** | `plugins/grafana/` | Agent fleet visibility and Kubernetes configuration. |
 
 📖 **Full documentation:** <https://minuk-dev.github.io/opampcommander/>
 

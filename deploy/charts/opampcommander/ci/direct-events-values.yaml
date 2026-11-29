@@ -15,6 +15,3 @@ apiserver:
     directAuthToken: "shared-token-between-peers"
   autoscaling:
     enabled: false
-
-web:
-  enabled: false
