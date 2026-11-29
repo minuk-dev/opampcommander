@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 
 	"github.com/google/uuid"
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -24,11 +23,33 @@ const (
 
 var _ port.AgentRuntimeStore = (*AgentRepository)(nil)
 
-func runtimeAgentFilter(scope port.AgentRuntimeScope) bson.M {
-	return bson.M{
-		runtimeInstallationField: scope.InstallationUID,
-		runtimeNamespaceField:    scope.NamespaceUID,
-		"metadata.namespace":     scope.Namespace,
+// The BSON schema fixes the paths and operators. Search and cursor values
+// are encoded as BSON strings, even when the caller is outside HTTP.
+type runtimeAgentFilter struct {
+	InstallationUID string                `bson:"metadata.installationUID"`
+	NamespaceUID    string                `bson:"metadata.namespaceUID"`
+	Namespace       string                `bson:"metadata.namespace"`
+	InstanceUID     *bson.Binary          `bson:"metadata.instanceUid,omitempty"`
+	UIDRange        *runtimeAgentUIDRange `bson:"metadata.instanceUidString,omitempty"`
+	Connected       bool                  `bson:"status.connected,omitempty"`
+	Freshness       bson.M                `bson:"$expr,omitempty"`
+}
+
+type runtimeAgentUIDRange struct {
+	After  string `bson:"$gt,omitempty"`
+	Prefix string `bson:"$gte,omitempty"`
+	Before string `bson:"$lt,omitempty"`
+}
+
+func newRuntimeAgentFilter(scope port.AgentRuntimeScope) runtimeAgentFilter {
+	return runtimeAgentFilter{
+		InstallationUID: scope.InstallationUID,
+		NamespaceUID:    scope.NamespaceUID,
+		Namespace:       scope.Namespace,
+		InstanceUID:     nil,
+		UIDRange:        nil,
+		Connected:       false,
+		Freshness:       nil,
 	}
 }
 
@@ -58,26 +79,16 @@ func runtimeAgentProjection() bson.M {
 func (a *AgentRepository) VisitRuntimeAgents(
 	ctx context.Context, scope port.AgentRuntimeScope, query port.AgentRuntimeQuery, visit func(*agentmodel.Agent),
 ) error {
-	filter := runtimeAgentFilter(scope)
-	idRange := bson.M{}
+	filter := newRuntimeAgentFilter(scope)
 
-	if query.After != "" {
-		idRange["$gt"] = query.After
-	}
-
-	if query.Prefix != "" {
-		idRange["$gte"] = query.Prefix
-		if upper, ok := prefixUpperBound(query.Prefix); ok {
-			idRange["$lt"] = upper
-		}
-	}
-
-	if len(idRange) > 0 {
-		filter[runtimeAgentSortField] = idRange
+	if query.After != "" || query.Prefix != "" {
+		upper, _ := prefixUpperBound(query.Prefix)
+		filter.UIDRange = &runtimeAgentUIDRange{After: query.After, Prefix: query.Prefix, Before: upper}
 	}
 
 	if query.ConnectedOnly {
-		maps.Copy(filter, connectedMatchFilter())
+		filter.Connected = true
+		filter.Freshness = connectedStalenessExpr()
 	}
 
 	cursor, err := a.collection.Find(ctx, filter, options.Find().
@@ -113,8 +124,8 @@ func (a *AgentRepository) VisitRuntimeAgents(
 func (a *AgentRepository) GetRuntimeAgent(
 	ctx context.Context, scope port.AgentRuntimeScope, uid uuid.UUID,
 ) (*agentmodel.Agent, error) {
-	filter := runtimeAgentFilter(scope)
-	filter[entity.AgentKeyFieldName] = a.common.KeyQueryFunc(uid)
+	filter := newRuntimeAgentFilter(scope)
+	filter.InstanceUID = &bson.Binary{Subtype: bson.TypeBinaryUUID, Data: uid[:]}
 
 	var doc entity.Agent
 

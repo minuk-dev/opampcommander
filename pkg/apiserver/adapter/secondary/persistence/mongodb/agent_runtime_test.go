@@ -46,6 +46,7 @@ func TestRuntimeAgentStorageScope(t *testing.T) {
 	legacy := newAgent("aaaa0000-0000-4000-8000-000000000003", "", "", now)
 	previous := newAgent("aaaa0000-0000-4000-8000-000000000004", scope.InstallationUID, "previous", now)
 	other := newAgent("aaaa0000-0000-4000-8000-000000000005", "different-installation", scope.NamespaceUID, now)
+	outsidePrefix := newAgent("aaab0000-0000-4000-8000-000000000001", scope.InstallationUID, scope.NamespaceUID, now)
 	current.Status.HealthReported = true
 	current.Metadata.Capabilities |= agentdescription.Capabilities(agentdescription.AgentCapabilityAcceptsRemoteConfig)
 	current.Spec.RemoteConfig = &agentmodel.AgentSpecRemoteConfig{ConfigMap: agentmodel.AgentConfigMap{
@@ -82,6 +83,12 @@ func TestRuntimeAgentStorageScope(t *testing.T) {
 	page, err = reader.List(ctx, scope, query)
 	require.NoError(t, err)
 	require.Empty(t, page)
+
+	query.Prefix = ""
+	page, err = reader.List(ctx, scope, query)
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	require.Equal(t, outsidePrefix.Metadata.InstanceUID, page[0].Metadata.InstanceUID)
 
 	for _, foreign := range []*agentmodel.Agent{legacy, previous, other} {
 		_, err = reader.Get(ctx, scope, foreign.Metadata.InstanceUID)
