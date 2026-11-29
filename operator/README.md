@@ -73,10 +73,15 @@ installation and namespace UIDs when connecting Commander.
 AgentGroups index direct RemoteConfig, AgentPackage and connection Secret
 references. RemoteConfigs index schema, endpoint and Secret references; packages
 and endpoints index their Secret references. A dependency event follows these
-indexes back to affected groups in the same namespace. Secret watches and reads
-use metadata only. A missing or deleting dependency sets `ReferencesFound=False`;
-read errors set Unknown and retry with controller-runtime backoff. This condition
-does not establish that Secret keys exist or configuration contents are valid.
+indexes back to affected groups in the same namespace. Secret watches cache only
+metadata. Reconciliation uses one uncached read per referenced Secret in the
+group's namespace to check existence and key availability. A missing or deleting
+dependency sets `ReferencesFound=False`. For existing dependencies,
+`SecretKeysAvailable` reports whether referenced keys have non-empty values.
+Group status readers can see this availability result. Secret values stay out
+of status and reconcile errors. Read failures set the corresponding conditions
+to Unknown and requeue with backoff.
+Configuration validation and delivery are tracked independently.
 
 Status-only updates do not enqueue configuration work. Each reconcile rereads
 the current graph, uses an optimistic status patch, and schedules a five-minute
@@ -122,6 +127,24 @@ kubectl label namespace YOUR_NAMESPACE "opampcommander.io/installation-uid=$inst
 ```
 
  The committed `dist/install.yaml` uses a placeholder `:dev` image; no container image is published by this bootstrap. Regenerate it with your image before installing it. `make undeploy` removes the manager and its installation ConfigMap; it is not an upgrade procedure. `make uninstall` deletes the CRDs **and their custom resources**; use only in a disposable environment.
+
+## Grant users AgentGroup access
+
+Install the [namespaced AgentGroup manager role](config/user-rbac) in an
+installation-owned namespace, then bind it to the appropriate identity
+provider group:
+
+```sh
+kubectl apply -n collectors -k operator/config/user-rbac
+kubectl create rolebinding agentgroup-managers -n collectors \
+  --role=opampcommander-agentgroup-manager --group=collectors-operators
+```
+
+The role grants AgentGroup CRUD and read-only access to the configuration
+CRs that groups reference. Manage configuration authors, Secret access and
+installation assignment through separate Kubernetes grants. Group status
+writes use the controller ServiceAccount. Selector access applies within the
+entire namespace, including groups that match every Agent in that namespace.
 
 ## Next steps
 
