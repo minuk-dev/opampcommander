@@ -2,12 +2,16 @@ package mongodb_test
 
 import (
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/adapter/secondary/persistence/mongodb"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/port"
@@ -16,6 +20,56 @@ import (
 	agentdescription "github.com/minuk-dev/opampcommander/pkg/apiserver/domain/agent/agent"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/domain/model"
 )
+
+func TestRuntimeAgentIndexAcrossServerStarts(t *testing.T) {
+	t.Parallel()
+	testcontainers.SkipIfProviderIsNotHealthy(t)
+
+	client := startReplicaSetMongo(t)
+	keys := bson.D{
+		{Key: "metadata.installationUID", Value: 1},
+		{Key: "metadata.namespaceUID", Value: 1},
+		{Key: "metadata.namespace", Value: 1},
+		{Key: "metadata.instanceUidString", Value: 1},
+	}
+	installation := bson.E{Key: "metadata.installationUID", Value: bson.D{{Key: "$exists", Value: true}}}
+	namespace := bson.E{Key: "metadata.namespaceUID", Value: bson.D{{Key: "$exists", Value: true}}}
+
+	for _, tc := range []struct {
+		name       string
+		existing   bson.D
+		compatible bool
+	}{
+		{name: "new database", existing: nil, compatible: true},
+		{name: "ordered index", existing: bson.D{installation, namespace}, compatible: true},
+		{name: "previous field order", existing: bson.D{namespace, installation}, compatible: true},
+		{name: "different predicate", existing: bson.D{installation}, compatible: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			db := client.Database("runtime_index_" + strings.ReplaceAll(tc.name, " ", "_"))
+
+			if tc.existing != nil {
+				_, err := db.Collection("agents").Indexes().CreateOne(ctx, mongo.IndexModel{
+					Keys: keys, Options: options.Index().SetPartialFilterExpression(tc.existing),
+				})
+				require.NoError(t, err)
+			}
+
+			if !tc.compatible {
+				require.ErrorContains(t, mongodb.EnsureSchema(ctx, db, false), "IndexOptionsConflict")
+
+				return
+			}
+
+			for range 3 {
+				require.NoError(t, mongodb.EnsureSchema(ctx, db, false))
+			}
+		})
+	}
+}
 
 func TestRuntimeAgentStorageScope(t *testing.T) {
 	t.Parallel()
