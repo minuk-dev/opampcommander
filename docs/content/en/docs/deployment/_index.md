@@ -219,8 +219,8 @@ ServiceMonitor for this topology.
 ## Grafana migration
 
 Use the [Grafana migration guide](../grafana-migration/) to configure
-OIDC and rehearse the transition. Preserve the standalone Deployment and its
-legacy backend for existing users until the Fleet and namespace access checks pass.
+OIDC and rehearse the transition before upgrading a release that runs the
+standalone dashboard.
 
 ## Configuration
 

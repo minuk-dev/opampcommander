@@ -29,16 +29,22 @@ class GrafanaChartTest(unittest.TestCase):
         self.assertFalse(any("grafana" in doc["metadata"]["name"] for doc in docs))
         self.assertFalse(any("apps.yaml" in doc.get("data", {}) for doc in docs))
 
-    def test_upgrade_preserves_an_enabled_standalone_ui(self):
-        legacy = ("--set", "web.enabled=true", "--set", "web.apiUrl=https://legacy.example.org")
+    def test_upgrade_does_not_render_the_retired_dashboard(self):
+        legacy = (
+            "--set", "web.enabled=true",
+            "--set", "web.apiUrl=https://legacy.example.org",
+            "--set", "web.ingress.enabled=true",
+        )
         for extra in ((), ("-f", str(PREVIEW))):
             with self.subTest(extra=extra):
                 docs = self.documents(*extra, *legacy)
-                web_kinds = {
-                    doc["kind"] for doc in docs
-                    if doc["metadata"].get("labels", {}).get("app.kubernetes.io/component") == "web"
-                }
-                self.assertTrue({"Deployment", "Service"}.issubset(web_kinds))
+                components = [
+                    (doc["kind"], doc["metadata"].get("labels", {}).get("app.kubernetes.io/component"))
+                    for doc in docs
+                ]
+                self.assertNotIn("web", [component for _, component in components])
+                self.assertIn(("Deployment", "apiserver"), components)
+                self.assertIn(("Service", "apiserver"), components)
 
     def test_enabled_requires_explicit_plugin_image(self):
         for extra in ([], ["--set", "grafana.image.repository=custom"]):

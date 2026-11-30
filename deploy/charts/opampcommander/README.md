@@ -2,7 +2,7 @@
 
 Deploys the [OpAMP Commander](https://github.com/minuk-dev/opampcommander)
 apiserver — the server OpenTelemetry collectors connect to over OpAMP — and,
-optionally, Grafana with the Commander App Plugin and the legacy web dashboard.
+optionally, Grafana with the Commander App Plugin.
 
 ## Quick start
 
@@ -29,9 +29,9 @@ helm test opampcommander --namespace opampcommander
 
 ## Optional Grafana
 
-Keep `web.enabled` and `web.apiUrl` in releases that already run the
-legacy dashboard. Its backend and image should stay pinned during the Grafana
-rehearsal. See the [cutover procedure](../../../docs/content/en/docs/grafana-migration.md#validate-and-upgrade).
+If you are upgrading a release with the standalone dashboard, follow the
+[Grafana cutover procedure](../../../docs/content/en/docs/grafana-migration.md#validate-and-upgrade)
+before applying this chart.
 
 Grafana is disabled by default. Enabling it uses the pinned Grafana community
 subchart and requires Kubernetes >=1.25. It provisions the Commander app and
@@ -279,9 +279,6 @@ changed ones:
 | `apiserver.ingress.enabled` | `false` | Expose only the OpAMP endpoint |
 | `apiserver.serviceMonitor.enabled` | `false` | Prometheus Operator scrape config |
 | `apiserver.autoscaling.enabled` | `false` | HPA for the apiserver |
-| `web.enabled` | `false` | Deploy the legacy dashboard |
-| `web.apiUrl` | `""` | URL of the legacy backend. Required when the dashboard is enabled. |
-| `web.ingress.enabled` | `false` | Expose the legacy dashboard |
 
 ## Development
 

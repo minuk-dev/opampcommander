@@ -34,10 +34,6 @@ spec:
           echo "checking apiserver API"
           curl -sSf "http://{{ include "opampcommander.apiserver.fullname" . }}:{{ .Values.apiserver.service.port }}/api/v1/ping"
           {{- end }}
-          {{- if .Values.web.enabled }}
-          echo "checking web dashboard"
-          curl -sSf -o /dev/null "http://{{ include "opampcommander.web.fullname" . }}:{{ .Values.web.service.port }}/"
-          {{- end }}
           echo "ok"
       {{- with .Values.tests.resources }}
       resources:

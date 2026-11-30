@@ -25,29 +25,6 @@ Point a collector's OpAMP extension at:
   ws://<apiserver-host>/api/v1/opamp
 {{- end }}
 
-{{- if .Values.web.enabled }}
-
-web dashboard
--------------
-{{- if .Values.web.ingress.enabled }}
-Reachable at:
-{{- range .Values.web.ingress.hosts }}
-{{- $host := .host }}
-{{- $scheme := "http" }}
-{{- range $.Values.web.ingress.tls }}{{ if has $host .hosts }}{{ $scheme = "https" }}{{ end }}{{ end }}
-{{- range .paths }}
-  {{ $scheme }}://{{ $host }}{{ .path }}
-{{- end }}
-{{- end }}
-{{- else }}
-Port-forward to reach it:
-
-  kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "opampcommander.web.fullname" . }} {{ .Values.web.service.port }}:{{ .Values.web.service.port }}
-
-  http://localhost:{{ .Values.web.service.port }}
-{{- end }}
-{{- end }}
-
 {{- if .Values.grafana.enabled }}
 
 Grafana

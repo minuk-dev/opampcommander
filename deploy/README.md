@@ -2,7 +2,7 @@
 
 | Path | What it is |
 |---|---|
-| [`charts/opampcommander`](charts/opampcommander) | Helm chart for the apiserver, optional Grafana App Plugin and legacy web deployment |
+| [`charts/opampcommander`](charts/opampcommander) | Helm chart for the apiserver and optional Grafana App Plugin |
 | [`examples/`](examples) | Examples for older releases using Commander application RBAC |
 | [`sample/`](sample) | Hand-written manifests kept as an illustration of the moving parts; not maintained against releases — use the chart instead |
 

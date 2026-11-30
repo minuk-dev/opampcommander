@@ -106,7 +106,7 @@ jobs:
           done
           git commit -m "chore(deploy): update opampcommander apiserver alpha, alpha-ha and alpha-standalone to ${VERSION}"
 
-          # retry on push conflict from concurrent CI runs (web-release runs in parallel)
+          # Retry push conflicts from concurrent CI runs.
           for i in 1 2 3; do
             git push && break
             git pull --rebase && sleep $((i * 3))

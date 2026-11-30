@@ -176,35 +176,6 @@ container ports can never drift from what the process actually binds; the
 
 {{/*
 =============================================================================
-web
-=============================================================================
-*/}}
-
-{{- define "opampcommander.web.fullname" -}}
-{{- printf "%s-web" (include "opampcommander.fullname" .) | trunc 63 | trimSuffix "-" }}
-{{- end }}
-
-{{- define "opampcommander.web.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "opampcommander.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
-app.kubernetes.io/component: web
-{{- end }}
-
-{{- define "opampcommander.web.labels" -}}
-{{ include "opampcommander.labels" . }}
-app.kubernetes.io/component: web
-{{- end }}
-
-{{- define "opampcommander.web.serviceAccountName" -}}
-{{- if .Values.web.serviceAccount.create }}
-{{- default (include "opampcommander.web.fullname" .) .Values.web.serviceAccount.name }}
-{{- else }}
-{{- default "default" .Values.web.serviceAccount.name }}
-{{- end }}
-{{- end }}
-
-{{/*
-=============================================================================
 Validation. Rendered from the apiserver Deployment so a bad combination fails
 `helm install`/`helm template` instead of producing a silently broken release.
 =============================================================================
@@ -246,9 +217,6 @@ Validation. Rendered from the apiserver Deployment so a bad combination fails
 {{- if or (eq (include "opampcommander.apiserver.serviceAccountName" .) "default") (not .Values.apiserver.serviceAccount.automountServiceAccountToken) -}}
 {{- $messages = append $messages "  - runtimeAPI requires a dedicated apiserver ServiceAccount and automountServiceAccountToken=true." -}}
 {{- end -}}
-{{- end -}}
-{{- if and .Values.web.enabled (not .Values.web.apiUrl) -}}
-{{- $messages = append $messages "  - web.apiUrl must point at a separately deployed legacy apiserver." -}}
 {{- end -}}
 {{- if $messages -}}
 {{- fail (printf "\nopampcommander: invalid values:\n%s" (join "\n" $messages)) -}}
