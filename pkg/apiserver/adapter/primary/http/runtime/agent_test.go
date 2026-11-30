@@ -74,6 +74,8 @@ func TestFleetRead(t *testing.T) {
 	request(path, http.StatusBadRequest)
 	request(path+pins+"&namespaceUID=duplicate", http.StatusBadRequest)
 	request(path+"?installationUID=installation-uid&namespaceUID=previous", http.StatusForbidden)
+	request(path+pins+"&q="+url.QueryEscape("not a UID"), http.StatusBadRequest)
+	request(path+pins+"&continue="+url.QueryEscape("not a cursor"), http.StatusBadRequest)
 
 	reader.list = func(got port.AgentRuntimeScope, query port.AgentRuntimeQuery) []v1.RuntimeAgent {
 		require.Equal(t, scope, got)

@@ -238,5 +238,5 @@ func decodeFleetCursor(token string, scope port.AgentRuntimeScope, query port.Ag
 		return "", false
 	}
 
-	return cursor.After, true
+	return uid.String(), true
 }
