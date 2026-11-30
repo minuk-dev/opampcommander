@@ -38,6 +38,7 @@ import (
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/adapter/primary/http/v1/server"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/adapter/primary/http/v1/version"
 	applicationport "github.com/minuk-dev/opampcommander/pkg/apiserver/application/port"
+	agentservice "github.com/minuk-dev/opampcommander/pkg/apiserver/application/service/agent"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/usecase"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/config"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/docs"
@@ -75,7 +76,7 @@ func NewHTTP() fx.Option {
 	return fx.Options(
 		transport,
 		fx.Provide(
-			fx.Annotate(newRuntimeController, fx.ParamTags("", `optional:"true"`)),
+			fx.Annotate(newRuntimeController, fx.ParamTags("", `optional:"true"`, `optional:"true"`)),
 			fx.Annotate(NewEngine, fx.ParamTags(`group:"controllers"`)),
 
 			// Controllers — added to the "controllers" group consumed by NewEngine.
@@ -106,7 +107,9 @@ func NewHTTP() fx.Option {
 }
 
 func newRuntimeController(
-	settings *config.ServerSettings, enrollments applicationport.AgentEnrollmentStore,
+	settings *config.ServerSettings,
+	enrollments applicationport.AgentEnrollmentStore,
+	agents applicationport.AgentRuntimeStore,
 ) (*runtimeapi.Controller, error) {
 	if !settings.RuntimeAPI.Configured() {
 		return nil, nil //nolint:nilnil // Namespace identity lookup requires a configured installation.
@@ -120,6 +123,10 @@ func newRuntimeController(
 	controller, err := runtimeapi.NewController(settings.RuntimeAPI, client, enrollments)
 	if err != nil {
 		return nil, fmt.Errorf("runtime API: %w", err)
+	}
+
+	if agents != nil {
+		controller.SetAgentRuntimeReader(agentservice.NewRuntimeReader(agents))
 	}
 
 	return controller, nil
@@ -143,11 +150,13 @@ func newOpAMPController(
 	opampUsecase usecase.OpAMPUsecase,
 	logger *slog.Logger,
 	settings *config.ServerSettings,
+	runtimeController *runtimeapi.Controller,
 ) *opamp.Controller {
 	controller := opamp.NewController(
 		opampUsecase, logger, settings.OpAMP.MaxMessageSize, settings.OpAMP.EnableCompression,
 	)
 	controller.RequireClientCertificate = settings.OpAMPTLS.CAFile != "" || settings.TLS.CAFile != ""
+	controller.VerifyAgentRuntimeScope = runtimeController.VerifyAgentRuntimeScope
 
 	return controller
 }

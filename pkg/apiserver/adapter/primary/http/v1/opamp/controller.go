@@ -16,6 +16,7 @@ import (
 	"github.com/open-telemetry/opamp-go/server/types"
 
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/adapter/primary/http/v1/opamp/internal/connection"
+	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/port"
 	"github.com/minuk-dev/opampcommander/pkg/apiserver/application/usecase"
 )
 
@@ -31,6 +32,7 @@ type Controller struct {
 
 	opampServer              opampServer.OpAMPServer
 	RequireClientCertificate bool
+	VerifyAgentRuntimeScope  func(context.Context, port.AgentRuntimeScope) bool
 
 	// usecases
 	opampUsecase usecase.OpAMPUsecase
@@ -59,6 +61,7 @@ func NewController(
 		ConnContext:              nil, // fill below
 		opampServer:              ops,
 		RequireClientCertificate: false,
+		VerifyAgentRuntimeScope:  nil,
 	}
 
 	var err error
@@ -83,7 +86,7 @@ func NewController(
 // OnConnecting is a method that handles the connection request.
 // It is an adapter for the opampServer's OnConnecting callback.
 func (c *Controller) OnConnecting(req *http.Request) types.ConnectionResponse {
-	c.logger.Debug("OnConnecting", slog.Any("req", req))
+	c.logger.Debug("OnConnecting")
 
 	if c.RequireClientCertificate && (req.TLS == nil || len(req.TLS.VerifiedChains) == 0 ||
 		len(req.TLS.PeerCertificates) == 0) {
@@ -99,9 +102,21 @@ func (c *Controller) OnConnecting(req *http.Request) types.ConnectionResponse {
 	onMessage := c.opampUsecase.OnMessage
 	if c.RequireClientCertificate {
 		cert := req.TLS.PeerCertificates[0]
+
+		scope, valid := certificateScope(cert)
+		if !valid || (scope != (port.AgentRuntimeScope{}) &&
+			(c.VerifyAgentRuntimeScope == nil || !c.VerifyAgentRuntimeScope(req.Context(), scope))) {
+			//exhaustruct:ignore
+			return types.ConnectionResponse{Accept: false, HTTPStatusCode: http.StatusUnauthorized}
+		}
+
 		onMessage = func(
 			ctx context.Context, conn types.Connection, message *protobufs.AgentToServer,
 		) *protobufs.ServerToAgent {
+			if scope != (port.AgentRuntimeScope{}) {
+				ctx = port.WithAgentRuntimeScope(ctx, scope)
+			}
+
 			return c.onClientCertificateMessage(ctx, conn, message, cert)
 		}
 	}
@@ -183,7 +198,7 @@ func (c *Controller) authorizeAgentMessage(
 	ctx context.Context, cert *x509.Certificate, message *protobufs.AgentToServer,
 ) bool {
 	uid, err := uuid.FromBytes(message.GetInstanceUid())
-	if err != nil || uid.String() != cert.Subject.CommonName {
+	if err != nil || uid == uuid.Nil || uid.String() != cert.Subject.CommonName {
 		return false
 	}
 

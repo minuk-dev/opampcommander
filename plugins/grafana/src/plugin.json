@@ -5,7 +5,7 @@
   "id": "minukdev-opampcommander-app",
   "info": {
     "keywords": ["opamp", "opentelemetry", "collectors"],
-    "description": "Read-only fleet visibility for OpAMP Commander (development preview)",
+    "description": "Kubernetes-authorized fleet and configuration for OpAMP Commander",
     "author": {
       "name": "minuk-dev"
     },
@@ -24,6 +24,12 @@
       "path": "/a/%PLUGIN_ID%",
       "addToNav": true,
       "defaultNav": true
+    },
+    {
+      "type": "page",
+      "name": "Configuration",
+      "path": "/a/%PLUGIN_ID%/configuration",
+      "addToNav": true
     }
   ],
   "dependencies": {

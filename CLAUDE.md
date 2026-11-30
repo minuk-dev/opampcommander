@@ -172,3 +172,8 @@ Conventions to follow:
   centred card above it — don't hand-roll per-dialog responsive behaviour.
 - Reuse `shared/ui` and the `widgets/*` shells rather than hand-rolling layout —
   they already carry the responsive behavior.
+
+## Grafana App Plugin
+
+The graphical interface lives in `plugins/grafana/`. Consult its `AGENTS.md`,
+and run `npm ci && make check && make build` from that directory.

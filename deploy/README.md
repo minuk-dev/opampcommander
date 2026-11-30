@@ -2,8 +2,8 @@
 
 | Path | What it is |
 |---|---|
-| [`charts/opampcommander`](charts/opampcommander) | Helm chart for the apiserver and web dashboard — the supported way to install on Kubernetes |
-| [`examples/`](examples) | Example RBAC resources (roles, role bindings) applied through the API |
+| [`charts/opampcommander`](charts/opampcommander) | Helm chart for the apiserver, optional Grafana App Plugin and legacy web deployment |
+| [`examples/`](examples) | Examples for older releases using Commander application RBAC |
 | [`sample/`](sample) | Hand-written manifests kept as an illustration of the moving parts; not maintained against releases — use the chart instead |
 
 ```sh

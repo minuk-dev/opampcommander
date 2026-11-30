@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -456,6 +457,11 @@ func EnsureSchema(
 		return fmt.Errorf("failed to create indexes: %w", err)
 	}
 
+	err = ensureRuntimeAgentIndex(ctx, database.Collection(agentCollectionName))
+	if err != nil {
+		return err
+	}
+
 	err = upgradeResourceKeyIndexes(ctx, database)
 	if err != nil {
 		return err
@@ -534,6 +540,40 @@ func createIndexes(
 		if err != nil {
 			return fmt.Errorf("failed to create indexes for collection %s: %w", ci.collectionName, err)
 		}
+	}
+
+	return nil
+}
+
+func ensureRuntimeAgentIndex(ctx context.Context, collection *mongo.Collection) error {
+	filter := bson.D{
+		{Key: runtimeInstallationField, Value: bson.D{{Key: "$exists", Value: true}}},
+		{Key: runtimeNamespaceField, Value: bson.D{{Key: "$exists", Value: true}}},
+	}
+	index := mongo.IndexModel{
+		Keys: bson.D{
+			{Key: runtimeInstallationField, Value: 1},
+			{Key: runtimeNamespaceField, Value: 1},
+			{Key: "metadata.namespace", Value: 1},
+			{Key: runtimeAgentSortField, Value: 1},
+		},
+		Options: options.Index().SetPartialFilterExpression(filter),
+	}
+	indexes := collection.Indexes()
+	_, err := indexes.CreateOne(ctx, index)
+
+	// MongoDB 4.4 compares the partial predicate in BSON field order. An
+	// earlier server may have used a map and created the equivalent reverse order.
+	var commandErr mongo.CommandError
+
+	if errors.As(err, &commandErr) && commandErr.Name == "IndexOptionsConflict" {
+		slices.Reverse(filter)
+		index.Options = options.Index().SetPartialFilterExpression(filter)
+		_, err = indexes.CreateOne(ctx, index)
+	}
+
+	if err != nil {
+		return fmt.Errorf("ensure scoped Fleet index: %w", err)
 	}
 
 	return nil

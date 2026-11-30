@@ -1,7 +1,7 @@
 # Default values for the opampcommander chart.
 #
 # The defaults install a self-contained demo: a single apiserver replica backed
-# by the in-memory store plus the web dashboard. Nothing outside the cluster is
+# by the in-memory store. Nothing outside the cluster is
 # required, but no data survives a restart. For anything real, point
 # `apiserver.config.database` at MongoDB and set the secrets explicitly — see
 # README.md.
@@ -19,8 +19,7 @@ commonLabels: {}
 commonAnnotations: {}
 
 apiserver:
-  # -- Deploy the apiserver. Disabling it only makes sense when pointing the
-  # dashboard at an apiserver managed elsewhere (see `web.apiUrl`).
+  # -- Deploy the apiserver. Disable it when graphical clients use an apiserver managed elsewhere.
   enabled: true
   replicaCount: 1
 
@@ -370,7 +369,7 @@ tests:
     tag: "8.23.0"
     pullPolicy: IfNotPresent
   resources: {}
-## Optional Grafana app preview. Requires Kubernetes >=1.25 and a custom image
+## Optional Grafana App Plugin. Requires Kubernetes >=1.25 and a custom image
 ## built from plugins/grafana/Dockerfile. No Commander credentials are provisioned.
 ## Other grafana.* settings pass through to the Grafana community subchart.
 grafana:
@@ -408,7 +407,7 @@ grafana:
     opampcommander.yaml:
       apiVersion: 1
       datasources:
-        - name: OpAMP Commander (preview)
+        - name: OpAMP Commander
           uid: opampcommander-preview
           type: minukdev-opampcommander-datasource
           access: proxy

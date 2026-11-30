@@ -5,7 +5,10 @@ services:
       - '127.0.0.1:${GRAFANA_PORT:-3300}:3000'
     environment:
       # Keep the demo usable on small Docker VMs; this is a Go GC target, not a container limit.
-      GOMEMLIMIT: ${GRAFANA_GOMEMLIMIT:-256MiB}
+      GOMEMLIMIT: ${GRAFANA_GOMEMLIMIT:-128MiB}
+      GOGC: '50'
+      # This development instance only needs Commander.
+      GF_PLUGINS_DISABLE_PLUGINS: cloudwatch,elasticsearch,grafana-azure-monitor-datasource,grafana-postgresql-datasource,grafana-pyroscope-datasource,influxdb,jaeger,loki,mssql,mysql,opentsdb,prometheus,tempo,zipkin
       # Development only. No upstream credentials are provisioned.
       GF_AUTH_ANONYMOUS_ENABLED: 'true'
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer

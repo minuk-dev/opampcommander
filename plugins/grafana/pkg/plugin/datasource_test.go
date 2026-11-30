@@ -21,7 +21,7 @@ func datasource(t *testing.T, endpoint string, allowHTTP bool) *plugin.Datasourc
 
 func datasourceWithToken(t *testing.T, endpoint string, allowHTTP bool, token string) *plugin.Datasource {
 	t.Helper()
-	config, err := json.Marshal(map[string]any{"url": endpoint, "namespace": "default", "allowInsecureHTTP": allowHTTP})
+	config, err := json.Marshal(map[string]any{"url": endpoint, "namespace": "default", "allowInsecureHTTP": allowHTTP, "demo": true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,14 +11,19 @@ test('Viewer can inspect connected and disconnected demo collectors and refresh'
   const overview = page.getByRole('region', { name: 'OpAMP Commander overview' });
   await expect(overview.getByText('Local demo', { exact: true })).toBeVisible();
   const table = overview.getByRole('table');
-  await expect(table.getByText('demo-collector-a', { exact: true })).toBeVisible();
-  await expect(table.getByText('demo-collector-b', { exact: true })).toBeVisible();
+  await expect(table.getByRole('link', { name: 'demo-collector-a', exact: true })).toBeVisible();
+  await expect(table.getByRole('link', { name: 'demo-collector-b', exact: true })).toBeVisible();
   await expect(table.getByRole('cell', { name: 'Connected', exact: true })).toHaveCount(1);
   await expect(table.getByRole('cell', { name: 'Disconnected', exact: true })).toHaveCount(1);
   await overview.getByRole('button', { name: 'Refresh' }).click();
-  await expect(table.getByText('demo-collector-a', { exact: true })).toBeVisible();
+  await expect(table.getByRole('link', { name: 'demo-collector-a', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('fleet.png'), fullPage: true });
+  await table.getByRole('link', { name: 'demo-collector-a' }).click();
+  await expect(overview.getByRole('heading', { name: 'demo-collector-a' })).toBeVisible();
+  await expect(overview.getByText('Desired hash', { exact: true })).toBeVisible();
+  await overview.getByRole('link', { name: 'Back to fleet' }).click();
+  await expect(overview.getByRole('table')).toBeVisible();
 });
 
 test('Grafana backend reads the private API and exposes only fleet status', async ({
@@ -45,6 +50,10 @@ test('Grafana backend reads the private API and exposes only fleet status', asyn
     'Connection',
     'Health',
     'Last reported',
+    'Configuration',
+    'Application',
+    'Host',
+    'Container',
   ]);
   const settings = await request.get(`/api/datasources/uid/${source.uid}`);
   expect((await settings.json()).secureJsonData).toBeUndefined();

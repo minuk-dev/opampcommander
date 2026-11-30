@@ -85,6 +85,7 @@ func NewAgent(instanceUID uuid.UUID, opts ...AgentOption) *Agent {
 			AvailableComponents: AgentAvailableComponents{
 				Components: make(map[string]ComponentDetails),
 			},
+			HealthReported: false,
 			Conditions: []AgentCondition{
 				{
 					Type:               AgentConditionTypeRegistered,
@@ -313,6 +314,10 @@ type AgentMetadata struct {
 	// Defaults to "default" if not specified.
 	Namespace string
 
+	// The verified UIDs bind a native Agent to one namespace incarnation.
+	InstallationUID string
+	NamespaceUID    string
+
 	// ResourceVersion is an optimistic-concurrency token. It is 0 for an agent that
 	// has never been persisted and is incremented by the persistence layer on every
 	// successful write. A write only succeeds if the stored version still equals the
@@ -355,6 +360,7 @@ type AgentStatus struct {
 	EffectiveConfig             AgentEffectiveConfig
 	PackageStatuses             AgentPackageStatuses
 	ComponentHealth             AgentComponentHealth
+	HealthReported              bool
 	AvailableComponents         AgentAvailableComponents
 
 	// Conditions is a list of conditions that apply to the agent.
@@ -1002,7 +1008,7 @@ func (a *Agent) ReportDescription(desc *agent.Description) error {
 	// Derive namespace from service.namespace, preferring identifying over non-identifying.
 	// When absent, the agent keeps the namespace it was constructed with (the
 	// configured default applied at creation time), so no hardcoded fallback is used.
-	if ns := desc.Service().Namespace; ns != "" {
+	if ns := desc.Service().Namespace; ns != "" && a.Metadata.InstallationUID == "" {
 		a.Metadata.Namespace = ns
 	}
 
@@ -1016,6 +1022,7 @@ func (a *Agent) ReportComponentHealth(health *AgentComponentHealth) error {
 	}
 
 	a.Status.ComponentHealth = *health
+	a.Status.HealthReported = true
 
 	return nil
 }
@@ -1341,6 +1348,8 @@ func (a *Agent) cloneMetadata() AgentMetadata {
 	metadata := AgentMetadata{
 		InstanceUID:     a.Metadata.InstanceUID,
 		Namespace:       a.Metadata.Namespace,
+		InstallationUID: a.Metadata.InstallationUID,
+		NamespaceUID:    a.Metadata.NamespaceUID,
 		ResourceVersion: a.Metadata.ResourceVersion,
 		Description:     a.cloneDescription(),
 		Capabilities:    a.Metadata.Capabilities,
@@ -1502,6 +1511,7 @@ func (a *Agent) cloneStatus() AgentStatus {
 		EffectiveConfig:             a.cloneEffectiveConfig(),
 		PackageStatuses:             a.clonePackageStatuses(),
 		ComponentHealth:             a.cloneComponentHealth(a.Status.ComponentHealth),
+		HealthReported:              a.Status.HealthReported,
 		AvailableComponents:         a.cloneAvailableComponents(),
 		Conditions:                  a.cloneConditions(),
 		Connected:                   a.Status.Connected,

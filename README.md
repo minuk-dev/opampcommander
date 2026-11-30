@@ -8,9 +8,7 @@ OpAMP Commander is a management platform for OpenTelemetry collectors/agents tha
 implements the [OpAMP protocol](https://opentelemetry.io/docs/specs/opamp/). It lets
 you manage, monitor, and remotely configure a fleet of agents from a central place.
 
-<p align="center">
-  <img src="docs/static/images/screenshots/dashboard.png" alt="Dashboard" width="700" />
-</p>
+See the [Grafana migration guide](docs/content/en/docs/grafana-migration.md) for installation and namespace access.
 
 ## Components
 
@@ -19,7 +17,8 @@ you manage, monitor, and remotely configure a fleet of agents from a central pla
 | **apiserver** | `cmd/apiserver` | Terminates OpAMP connections and serves a private runtime API. |
 | **Operator** | `operator/` | Reconciles Kubernetes resources such as AgentGroups. |
 | **kubectl opamp** | `cmd/kubectl-opamp` | Uses the Kubernetes API and the selected kubeconfig. |
-| **web** | `web/` | Legacy Next.js dashboard for older deployments. |
+| **Legacy web** | `web/` | Existing deployments using a separate legacy backend. |
+| **Grafana App Plugin** | `plugins/grafana/` | Kubernetes configuration and Fleet migration. |
 
 📖 **Full documentation:** <https://minuk-dev.github.io/opampcommander/>
 
@@ -75,7 +74,7 @@ connection negotiation and custom messages have documented gaps.
 
 - Go 1.25+
 - Docker (for MongoDB / Kafka during development)
-- Node.js 20.9+ (only to run the web dashboard)
+- Node.js 24+ (to build the Grafana App Plugin)
 
 ### Run the apiserver
 
@@ -138,10 +137,10 @@ make lint            # golangci-lint
 make lint-fix        # golangci-lint --fix
 ```
 
-For web checks:
+For Grafana plugin checks:
 
 ```sh
-cd web && npx tsc --noEmit && npm run lint && npm test && npm run build
+cd plugins/grafana && npm ci && make check && make build
 ```
 
 ### OpAMP interoperability
@@ -168,9 +167,7 @@ Kubebuilder project. Its initial AgentGroup and RemoteConfig controllers report
 
 The Go code follows **Hexagonal Architecture** wired with **Uber FX** dependency
 injection, split into domain / application / adapter layers under
-`pkg/apiserver/`. See [`CLAUDE.md`](CLAUDE.md) for a deeper tour, and
-[`web/ARCHITECTURE.md`](web/ARCHITECTURE.md) for the frontend's Feature-Sliced
-Design layout.
+`pkg/apiserver/`. See [`CLAUDE.md`](CLAUDE.md) and the [Grafana plugin setup](plugins/grafana/README.md).
 
 **Service / Store design rule:** Services must remain stateless and contain
 business logic and operation orchestration. Stores own resource and session

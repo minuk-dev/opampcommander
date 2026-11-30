@@ -216,7 +216,18 @@ func (a *AgentRepository) UpdateAgentLiveness(
 	ctx context.Context,
 	liveness *agentmodel.AgentLiveness,
 ) error {
-	filter := bson.M{entity.AgentKeyFieldName: a.common.KeyQueryFunc(liveness.InstanceUID)}
+	filter := bson.M{
+		entity.AgentKeyFieldName: a.common.KeyQueryFunc(liveness.InstanceUID),
+		runtimeInstallationField: liveness.InstallationUID,
+		runtimeNamespaceField:    liveness.NamespaceUID,
+	}
+	// Legacy documents omit the scope keys. A stale unscoped heartbeat cannot
+	// update a newer scoped document with the same instance UID.
+	if liveness.InstallationUID == "" && liveness.NamespaceUID == "" {
+		filter[runtimeInstallationField] = bson.M{"$in": []any{"", nil}}
+		filter[runtimeNamespaceField] = bson.M{"$in": []any{"", nil}}
+	}
+
 	update := bson.M{"$set": bson.M{
 		"status.connected":          liveness.Connected,
 		"status.connectionType":     liveness.ConnectionType.String(),

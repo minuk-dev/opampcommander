@@ -103,13 +103,18 @@ func TestStoreRoundTrip(t *testing.T) {
 	instanceUID := uuid.New()
 	reportedAt := time.Now().Truncate(time.Nanosecond)
 
-	mustTouch(t, store, observationAt(instanceUID, reportedAt))
+	observation := observationAt(instanceUID, reportedAt)
+	observation.InstallationUID = "installation"
+	observation.NamespaceUID = "namespace"
+	mustTouch(t, store, observation)
 
 	got, err := store.Get(t.Context(), instanceUID)
 	require.NoError(t, err)
 	require.NotNil(t, got)
 
 	assert.Equal(t, instanceUID, got.InstanceUID)
+	assert.Equal(t, observation.InstallationUID, got.InstallationUID)
+	assert.Equal(t, observation.NamespaceUID, got.NamespaceUID)
 	assert.True(t, got.Connected)
 	assert.Equal(t, agentmodel.ConnectionTypeWebSocket, got.ConnectionType)
 	assert.Equal(t, uint64(7), got.SequenceNum)

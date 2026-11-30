@@ -424,6 +424,11 @@ func (s *AgentGroupService) ApplyMatchingAgentGroupsToAgent(
 	ctx context.Context,
 	agent *agentmodel.Agent,
 ) error {
+	// Native Agents use Kubernetes-scoped policy. Legacy group selectors only carry names.
+	if agent.Metadata.InstallationUID != "" {
+		return nil
+	}
+
 	groups, err := s.GetAgentGroupsForAgent(ctx, agent)
 	if err != nil {
 		return fmt.Errorf("get agent groups for agent: %w", err)
