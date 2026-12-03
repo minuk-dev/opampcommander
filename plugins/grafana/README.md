@@ -98,6 +98,37 @@ and 64 MiB per demo Collector. These are GC targets. The demo also caps Grafana 
 (`GRAFANA_DEMO_MEMORY_LIMIT` overrides the container limit). Unrelated Grafana data-source
 backends are disabled in this disposable demo to keep it usable on small Docker VMs.
 
+## Local Kubernetes development
+
+With Docker, kind, kubectl, and Helm installed, run from the repository root:
+
+```sh
+make grafana-kind-demo
+```
+
+The command selects the local kind cluster named `kind` (override with
+`KIND_CLUSTER`), installs Commander CRDs, and provisions a Grafana data source
+with Fleet and Configuration in `opamp-grafana-demo`. Open the loopback URL
+printed by the command and sign in with the Grafana admin account. The
+command also prints how to read the generated password. Use `GRAFANA_PORT` if
+port 3300 is busy.
+
+Grafana uses its pod's projected ServiceAccount token for the demo data source
+and can access Commander CRs in its own namespace. Configuration is read-only
+by default. Run `GRAFANA_KIND_WRITES=1 make grafana-kind-demo` to enable local
+CRUD against real Kubernetes resources. This sets both data source write
+access and the corresponding verbs on the demo Role. The Operator is needed
+for reconciliation of configuration changes.
+
+### Rehearse OAuth locally
+
+Use the [Helm Dex example](../../deploy/charts/opampcommander/README.md#self-hosted-oauth-development-with-dex)
+to deploy the identity provider, Grafana, and the Configuration data source
+together in a development cluster. The example loads the test CA into
+Grafana's trust store for both OAuth and JWKS retrieval. The
+[migration guide](../../docs/content/en/docs/grafana-migration.md) covers the
+HTTPS Commander runtime and a two-user Fleet test.
+
 ## Development checks
 
 Run `npm ci && make check && make build` in this directory. Run `make serve`,

@@ -300,3 +300,16 @@ grafana:
           orgId: 1
           editable: false
           isDefault: false
+
+## Self-hosted Dex for isolated Grafana OIDC rehearsals. See examples/grafana-oidc.yaml.
+oidc:
+  enabled: false
+  image: ghcr.io/dexidp/dex:v2.46.1
+  tlsSecret: ""
+  users: []
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      memory: 128Mi

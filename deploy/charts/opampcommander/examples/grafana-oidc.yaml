@@ -1,0 +1,102 @@
+# Local Configuration rehearsal. Override both URLs with reachable HTTPS addresses.
+global:
+  opampcommanderOIDC:
+    issuerURL: https://dex.example.test:3556
+    grafanaURL: https://grafana.example.test:3443
+    clientID: grafana-opamp-local
+    credentialsSecret: commander-oidc-credentials
+apiserver:
+  enabled: false
+oidc:
+  enabled: true
+  tlsSecret: commander-dex-tls
+  users:
+    - email: alice@example.test
+      username: alice
+      userID: 369c4193-8631-4c4c-8710-226c478a0001
+      passwordHashKey: alice-hash
+    - email: bob@example.test
+      username: bob
+      userID: 369c4193-8631-4c4c-8710-226c478a0002
+      passwordHashKey: bob-hash
+grafana:
+  enabled: true
+  image:
+    repository: opampcommander-grafana
+    tag: dev
+    pullPolicy: IfNotPresent
+  deploymentStrategy:
+    type: Recreate
+  service:
+    port: 443
+  readinessProbe:
+    httpGet:
+      scheme: HTTPS
+    timeoutSeconds: 5
+  livenessProbe:
+    httpGet:
+      scheme: HTTPS
+  extraSecretMounts:
+    - name: oidc-tls
+      secretName: commander-grafana-tls
+      mountPath: /etc/grafana/opamp-oidc
+      readOnly: true
+  env:
+    SSL_CERT_FILE: /etc/grafana/opamp-oidc/ca.crt
+    GOMEMLIMIT: 128MiB
+    GF_PLUGINS_DISABLE_PLUGINS: cloudwatch,elasticsearch,grafana-azure-monitor-datasource,grafana-postgresql-datasource,grafana-pyroscope-datasource,influxdb,jaeger,loki,mssql,mysql,opentsdb,prometheus,tempo,zipkin
+  envValueFrom:
+    GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET:
+      secretKeyRef:
+        name: '{{ .Values.global.opampcommanderOIDC.credentialsSecret }}'
+        key: client-secret
+    COMMANDER_KUBERNETES_CA:
+      configMapKeyRef:
+        name: kube-root-ca.crt
+        key: ca.crt
+  grafana.ini:
+    server:
+      protocol: https
+      root_url: '{{ trimSuffix "/" .Values.global.opampcommanderOIDC.grafanaURL }}'
+      cert_file: /etc/grafana/opamp-oidc/tls.crt
+      cert_key: /etc/grafana/opamp-oidc/tls.key
+    security:
+      cookie_secure: true
+    auth:
+      disable_login_form: true
+    users:
+      auto_assign_org_role: Viewer
+      home_page: /a/minukdev-opampcommander-app/configuration
+    auth.generic_oauth:
+      enabled: true
+      name: Dex
+      allow_sign_up: true
+      client_id: '{{ .Values.global.opampcommanderOIDC.clientID }}'
+      scopes: openid email profile offline_access
+      auth_url: '{{ trimSuffix "/" .Values.global.opampcommanderOIDC.issuerURL }}/auth'
+      token_url: '{{ trimSuffix "/" .Values.global.opampcommanderOIDC.issuerURL }}/token'
+      api_url: '{{ trimSuffix "/" .Values.global.opampcommanderOIDC.issuerURL }}/userinfo'
+      jwk_set_url: '{{ trimSuffix "/" .Values.global.opampcommanderOIDC.issuerURL }}/keys'
+      validate_id_token: true
+      tls_client_ca: /etc/grafana/opamp-oidc/ca.crt
+      use_pkce: true
+      use_refresh_token: true
+      skip_org_role_sync: true
+    plugins:
+      allow_loading_unsigned_plugins: minukdev-opampcommander-app,minukdev-opampcommander-datasource
+  datasources:
+    opampcommander.yaml:
+      apiVersion: 1
+      datasources:
+        - name: OpAMP Commander OIDC
+          uid: opampcommander-oidc
+          type: minukdev-opampcommander-datasource
+          access: proxy
+          orgId: 1
+          editable: false
+          jsonData:
+            namespace: '{{ .Release.Namespace }}'
+            kubernetesURL: https://kubernetes.default.svc
+            kubernetesCA: $COMMANDER_KUBERNETES_CA
+            oauthPassThru: true
+            allowWrites: true

@@ -1,0 +1,142 @@
+{{- if .Values.oidc.enabled }}
+{{- if not .Values.grafana.enabled }}
+{{- fail "oidc.enabled requires grafana.enabled" }}
+{{- end }}
+{{- $oidc := dig "opampcommanderOIDC" (dict) (.Values.global | default dict) }}
+{{- $issuer := trimSuffix "/" (required "set global.opampcommanderOIDC.issuerURL" $oidc.issuerURL) }}
+{{- $grafana := trimSuffix "/" (required "set global.opampcommanderOIDC.grafanaURL" $oidc.grafanaURL) }}
+{{- if or (not (hasPrefix "https://" $issuer)) (not (hasPrefix "https://" $grafana)) }}
+{{- fail "the bundled OIDC issuer and Grafana URL must use HTTPS" }}
+{{- end }}
+{{- $clientID := required "set global.opampcommanderOIDC.clientID" $oidc.clientID }}
+{{- $credentials := required "set global.opampcommanderOIDC.credentialsSecret" $oidc.credentialsSecret }}
+{{- $tls := required "set oidc.tlsSecret" .Values.oidc.tlsSecret }}
+{{- $users := .Values.oidc.users }}
+{{- if not $users }}
+{{- fail "configure at least one user in oidc.users" }}
+{{- end }}
+{{- $name := printf "%s-dex" (.Release.Name | trunc 59 | trimSuffix "-") }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "opampcommander.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    issuer: {{ $issuer | quote }}
+    storage:
+      type: memory
+    web:
+      https: 0.0.0.0:5556
+      tlsCert: /etc/dex/tls/tls.crt
+      tlsKey: /etc/dex/tls/tls.key
+    oauth2:
+      responseTypes: [code]
+      skipApprovalScreen: true
+    enablePasswordDB: true
+    staticClients:
+      - id: {{ $clientID | quote }}
+        name: Grafana
+        secretEnv: DEX_CLIENT_SECRET
+        redirectURIs:
+          - {{ printf "%s/login/generic_oauth" $grafana | quote }}
+    staticPasswords:
+      {{- range $index, $user := $users }}
+      - email: {{ required "each OIDC user needs an email" $user.email | quote }}
+        username: {{ required "each OIDC user needs a username" $user.username | quote }}
+        userID: {{ required "each OIDC user needs a userID" $user.userID | quote }}
+        hashFromEnv: DEX_PASSWORD_HASH_{{ $index }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "opampcommander.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: dex
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "opampcommander.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: dex
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ toJson (list $issuer $grafana $clientID $users) | sha256sum }}
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: dex
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dex
+          image: {{ .Values.oidc.image | quote }}
+          # Use Dex's native Secret environment references without the image's temporary config copy.
+          command: [dex]
+          args: [serve, /etc/dex/config/config.yaml]
+          ports:
+            - name: https
+              containerPort: 5556
+          readinessProbe:
+            tcpSocket:
+              port: https
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: DEX_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials | quote }}
+                  key: client-secret
+            {{- range $index, $user := $users }}
+            - name: DEX_PASSWORD_HASH_{{ $index }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $credentials | quote }}
+                  key: {{ required "each OIDC user needs a passwordHashKey" $user.passwordHashKey | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.oidc.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/dex/config
+              readOnly: true
+            - name: tls
+              mountPath: /etc/dex/tls
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: tls
+          secret:
+            secretName: {{ $tls | quote }}
+{{- end }}
