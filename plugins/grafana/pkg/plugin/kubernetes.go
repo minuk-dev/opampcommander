@@ -11,11 +11,26 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
 )
+
+const demoServiceAccountPath = "/var/run/secrets/kubernetes.io/serviceaccount/"
+
+func demoKubernetesCA(namespace string) (string, error) {
+	raw, err := os.ReadFile(demoServiceAccountPath + "namespace")
+	if err != nil || !namespacePattern.MatchString(namespace) || strings.TrimSpace(string(raw)) != namespace {
+		return "", errors.New("configure the Kubernetes demo data source for Grafana's own pod namespace")
+	}
+	ca, err := os.ReadFile(demoServiceAccountPath + "ca.crt")
+	if err != nil || len(ca) == 0 {
+		return "", errors.New("mount the demo service account CA in the Grafana pod")
+	}
+	return string(ca), nil
+}
 
 func newKubernetesClient(pem string) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -91,10 +106,28 @@ func (d *Datasource) kubernetesURL(token string) (*url.URL, backend.Status, erro
 	if err != nil {
 		return nil, backend.StatusBadRequest, errors.New("configure a trusted HTTPS Kubernetes API URL")
 	}
-	if token == "" || len(token) > 64<<10 || strings.ContainsAny(token, " \t\r\n,") {
+	if !validKubernetesToken(token) {
 		return nil, backend.StatusUnauthorized, errors.New("sign in to Grafana with Kubernetes-compatible OIDC")
 	}
 	return u, backend.StatusOK, nil
+}
+
+func validKubernetesToken(token string) bool {
+	return token != "" && len(token) <= 64<<10 && !strings.ContainsAny(token, " \t\r\n,")
+}
+
+func (d *Datasource) configurationUpstream(userToken string) (*url.URL, string, backend.Status, error) {
+	if !d.settings.demoKubernetes() {
+		endpoint, status, err := d.kubernetesURL(userToken)
+		return endpoint, userToken, status, err
+	}
+	// Re-read the projected credential so Kubernetes can rotate it.
+	raw, err := os.ReadFile(demoServiceAccountPath + "token")
+	token := strings.TrimSpace(string(raw))
+	if err != nil || !validKubernetesToken(token) {
+		return nil, "", backend.Status(http.StatusServiceUnavailable), errors.New("mount the demo service account token in the Grafana pod")
+	}
+	return &url.URL{Scheme: "https", Host: "kubernetes.default.svc"}, token, backend.StatusOK, nil
 }
 
 func kubeFailure(code int) (backend.Status, error) {

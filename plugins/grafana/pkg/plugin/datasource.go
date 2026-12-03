@@ -36,6 +36,7 @@ type settings struct {
 	Namespace         string `json:"namespace"`
 	AllowInsecureHTTP bool   `json:"allowInsecureHTTP"`
 	Demo              bool   `json:"demo"`
+	DemoKubernetes    bool   `json:"demoKubernetes"`
 	OAuthPassThru     bool   `json:"oauthPassThru"`
 	KubernetesURL     string `json:"kubernetesURL"`
 	KubernetesCA      string `json:"kubernetesCA"`
@@ -45,6 +46,10 @@ type settings struct {
 
 func (s settings) localDemo() bool {
 	return s.Demo && !s.OAuthPassThru && s.KubernetesURL == ""
+}
+
+func (s settings) demoKubernetes() bool {
+	return s.DemoKubernetes && s.localDemo()
 }
 
 type Datasource struct {
@@ -75,7 +80,14 @@ func NewDatasource(ctx context.Context, instance backend.DataSourceInstanceSetti
 	if err != nil {
 		return nil, errors.New("could not create Commander HTTP client")
 	}
-	kube, err := newKubernetesClient(config.KubernetesCA)
+	ca := config.KubernetesCA
+	if config.demoKubernetes() {
+		ca, err = demoKubernetesCA(config.Namespace)
+		if err != nil {
+			return nil, err
+		}
+	}
+	kube, err := newKubernetesClient(ca)
 	if err != nil {
 		return nil, err
 	}

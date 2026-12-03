@@ -1,0 +1,53 @@
+fullnameOverride: commander-demo
+apiserver:
+  image:
+    repository: docker.io/library/opampcommander-demo
+    tag: kind-demo
+    pullPolicy: Never
+  config:
+    bootstrap:
+      remoteConfigSchemaLoad: none
+  extraEnv:
+    - name: GOMEMLIMIT
+      value: 128MiB
+grafana:
+  enabled: true
+  fullnameOverride: commander-grafana
+  automountServiceAccountToken: true
+  image:
+    registry: docker.io
+    repository: library/opampcommander-grafana
+    tag: kind-demo
+    pullPolicy: Never
+  persistence:
+    inMemory:
+      enabled: true
+      sizeLimit: 120Mi
+  env:
+    GOMEMLIMIT: 128MiB
+  resources:
+    requests:
+      memory: 160Mi
+    limits:
+      memory: 512Mi
+  grafana.ini:
+    unified_storage:
+      index_path: /var/lib/grafana/bleve
+    plugins:
+      allow_loading_unsigned_plugins: minukdev-opampcommander-app,minukdev-opampcommander-datasource
+  datasources:
+    opampcommander.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Local Commander demo
+          uid: opampcommander-preview
+          type: minukdev-opampcommander-datasource
+          access: proxy
+          orgId: 1
+          editable: false
+          jsonData:
+            url: http://commander-demo-apiserver:8080
+            namespace: opamp-grafana-demo
+            allowInsecureHTTP: true
+            demo: true
+            demoKubernetes: true

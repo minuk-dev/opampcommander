@@ -47,6 +47,16 @@ test('explains how to connect when no data source exists', () => {
   expect(mockFetch).not.toHaveBeenCalled();
 });
 
+test('directs the Compose demo to the local Kubernetes configuration workflow', () => {
+  mockLocation.pathname += '/configuration';
+  mockGetList.mockReturnValue([
+    { uid: 'commander', name: 'Commander', jsonData: { namespace: 'default', demo: true } },
+  ]);
+  render(<App />);
+  expect(screen.getByText('make grafana-kind-demo')).toBeInTheDocument();
+  expect(mockFetch).not.toHaveBeenCalled();
+});
+
 test('loads real frames and passes only the returned pagination cursor', async () => {
   mockFetch.mockReturnValueOnce(of(result(['collector-a'], 'page-2'))).mockReturnValueOnce(of(result(['collector-b'])));
   render(<App />);

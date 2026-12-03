@@ -12,6 +12,40 @@ import (
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
 )
 
+func TestConfigurationListsEmptyKubernetesMetadata(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, body string
+		status     int
+	}{
+		{"empty metadata", `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","items":null}`, http.StatusOK},
+		{"invalid list", `{"items":null}`, http.StatusBadGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			kube := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprint(w, tc.body)
+			}))
+			t.Cleanup(kube.Close)
+			ds := oauthDatasource(t, kube, "https://commander.example.test", false)
+			request := &backend.CallResourceRequest{Method: http.MethodGet, Path: "config/remoteconfigschemas", URL: "/"}
+			request.SetHTTPHeader(backend.OAuthIdentityIDTokenHeaderName, "alice-token")
+			if err := ds.CallResource(t.Context(), request, backend.CallResourceResponseSenderFunc(func(resp *backend.CallResourceResponse) error {
+				if resp.Status != tc.status {
+					t.Errorf("status %d, want %d: %s", resp.Status, tc.status, resp.Body)
+				}
+				if tc.status == http.StatusOK && !strings.Contains(string(resp.Body), `"items":[]`) {
+					t.Errorf("expected empty list: %s", resp.Body)
+				}
+				return nil
+			})); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestMatchingAgentGroups(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
