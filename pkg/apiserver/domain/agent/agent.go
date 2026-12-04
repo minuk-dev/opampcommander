@@ -1068,11 +1068,21 @@ func (a *Agent) ReportRemoteConfigStatus(status *AgentRemoteConfigStatus) error 
 	a.Status.RemoteConfigStatus.LastFailedError = previous.LastFailedError
 	a.Status.RemoteConfigStatus.LastFailedAt = previous.LastFailedAt
 
-	if status.Status == RemoteConfigStatusFailed {
-		a.Status.RemoteConfigStatus.LastFailedHash = cloneByteSlice(status.LastRemoteConfigHash)
-		a.Status.RemoteConfigStatus.LastFailedError = status.ErrorMessage
-		a.Status.RemoteConfigStatus.LastFailedAt = status.LastUpdatedAt
+	if status.Status != RemoteConfigStatusFailed || len(status.LastRemoteConfigHash) == 0 {
+		return nil
 	}
+
+	if len(previous.LastFailedHash) != 0 && !bytes.Equal(previous.LastFailedHash, status.LastRemoteConfigHash) {
+		// A failure while restoring an older config must not trigger redelivery of the failed desired revision.
+		desired, err := a.RemoteConfigOffer()
+		if err != nil || bytes.Equal(previous.LastFailedHash, desired.GetConfigHash()) {
+			return nil
+		}
+	}
+
+	a.Status.RemoteConfigStatus.LastFailedHash = cloneByteSlice(status.LastRemoteConfigHash)
+	a.Status.RemoteConfigStatus.LastFailedError = status.ErrorMessage
+	a.Status.RemoteConfigStatus.LastFailedAt = status.LastUpdatedAt
 
 	return nil
 }

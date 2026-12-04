@@ -370,6 +370,12 @@ func TestServerToAgentBuilder_RemoteConfigAcknowledgment(t *testing.T) {
 
 			if state == agentmodel.RemoteConfigStatusFailed {
 				require.NoError(t, agent.ReportRemoteConfigStatus(&agentmodel.AgentRemoteConfigStatus{
+					LastRemoteConfigHash: []byte("previous-working-config"), Status: agentmodel.RemoteConfigStatusFailed,
+				}))
+				assert.Equal(t, "Failed", agent.RemoteConfigSyncStatus(offer.GetConfigHash()))
+				assert.Nil(t, builder.Build(t.Context(), agent).GetRemoteConfig(), "an older failure must not reoffer the desired revision")
+
+				require.NoError(t, agent.ReportRemoteConfigStatus(&agentmodel.AgentRemoteConfigStatus{
 					LastRemoteConfigHash: []byte("previous-working-config"), Status: agentmodel.RemoteConfigStatusApplied,
 				}))
 				assert.Equal(t, "RolledBack", agent.RemoteConfigSyncStatus(offer.GetConfigHash()))
