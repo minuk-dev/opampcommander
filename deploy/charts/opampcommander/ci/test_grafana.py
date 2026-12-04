@@ -8,6 +8,7 @@ import yaml
 
 CHART = pathlib.Path(__file__).resolve().parents[1]
 PREVIEW = CHART / "ci/grafana-values.yaml"
+OIDC = CHART / "examples/grafana-oidc.yaml"
 
 
 def render(*args):
@@ -28,6 +29,7 @@ class GrafanaChartTest(unittest.TestCase):
         self.assertTrue(docs)
         self.assertFalse(any("grafana" in doc["metadata"]["name"] for doc in docs))
         self.assertFalse(any("apps.yaml" in doc.get("data", {}) for doc in docs))
+        self.assertFalse(any(doc["metadata"]["name"].endswith("-dex") for doc in docs))
 
     def test_upgrade_does_not_render_the_retired_dashboard(self):
         legacy = (
@@ -79,6 +81,53 @@ class GrafanaChartTest(unittest.TestCase):
         self.assertEqual(source["type"], "minukdev-opampcommander-datasource")
         self.assertFalse(source["editable"])
         self.assertNotIn("secureJsonData", source)
+
+    def test_oidc_example_connects_grafana_to_chart_managed_dex(self):
+        docs = self.documents("-f", str(OIDC), "--namespace", "oidc-demo",
+                              "--set", "global.opampcommanderOIDC.issuerURL=https://id.example.test/dex/",
+                              "--set", "global.opampcommanderOIDC.grafanaURL=https://grafana.example.test/")
+        objects = {(doc["kind"], doc["metadata"]["name"]): doc for doc in docs}
+        config = yaml.safe_load(objects["ConfigMap", "preview-dex"]["data"]["config.yaml"])
+        self.assertEqual(config["issuer"], "https://id.example.test/dex")
+        self.assertEqual(config["staticClients"][0]["redirectURIs"],
+                         ["https://grafana.example.test/login/generic_oauth"])
+        self.assertEqual(config["staticClients"][0]["secretEnv"], "DEX_CLIENT_SECRET")
+        self.assertNotIn("secret", config["staticClients"][0])
+        self.assertEqual([user["hashFromEnv"] for user in config["staticPasswords"]],
+                         ["DEX_PASSWORD_HASH_0", "DEX_PASSWORD_HASH_1"])
+        self.assertTrue(all("hash" not in user for user in config["staticPasswords"]))
+        dex = objects["Deployment", "preview-dex"]["spec"]["template"]["spec"]
+        self.assertFalse(dex["automountServiceAccountToken"])
+        container = dex["containers"][0]
+        self.assertEqual(container["command"], ["dex"])
+        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
+        dex_refs = {env["name"]: env["valueFrom"]["secretKeyRef"] for env in container["env"]}
+        self.assertEqual(dex_refs["DEX_PASSWORD_HASH_0"]["key"], "alice-hash")
+        self.assertEqual(objects["Service", "preview-dex"]["spec"]["ports"][0]["targetPort"], "https")
+        grafana = objects["Deployment", "preview-grafana"]["spec"]["template"]["spec"]
+        env = {entry["name"]: entry for entry in grafana["containers"][0]["env"]}
+        self.assertEqual(env["GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET"]["valueFrom"]["secretKeyRef"],
+                         dex_refs["DEX_CLIENT_SECRET"])
+        self.assertNotIn("DEX_PASSWORD_HASH_0", env)
+        self.assertFalse(grafana["automountServiceAccountToken"])
+        config_map = objects["ConfigMap", "preview-grafana"]["data"]
+        self.assertIn("jwk_set_url = https://id.example.test/dex/keys", config_map["grafana.ini"])
+        self.assertIn("root_url = https://grafana.example.test", config_map["grafana.ini"])
+        source = yaml.safe_load(config_map["opampcommander.yaml"])["datasources"][0]["jsonData"]
+        self.assertEqual(source["namespace"], "oidc-demo")
+        self.assertTrue(source["oauthPassThru"])
+        self.assertFalse(any(doc["kind"] in ("RoleBinding", "ClusterRoleBinding") for doc in docs))
+
+    def test_oidc_requires_grafana_and_https(self):
+        for extra, error in (
+            (("--set", "oidc.enabled=true"), "oidc.enabled requires grafana.enabled"),
+            (("-f", str(OIDC), "--set", "global.opampcommanderOIDC.issuerURL=http://dex.example.test"),
+             "must use HTTPS"),
+        ):
+            with self.subTest(extra=extra):
+                result = render(*extra)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
 
 
 if __name__ == "__main__":

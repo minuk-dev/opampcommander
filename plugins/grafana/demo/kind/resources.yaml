@@ -1,0 +1,113 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: commander-grafana-demo-reader
+subjects:
+  - kind: ServiceAccount
+    name: commander-grafana
+    namespace: opamp-grafana-demo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: commander-grafana-demo-reader
+---
+apiVersion: opampcommander.io/v1alpha1
+kind: RemoteConfig
+metadata:
+  name: demo-collector-config
+spec:
+  contentType: application/yaml
+  value: |
+    receivers:
+      otlp:
+        protocols:
+          grpc: {}
+    exporters:
+      debug: {}
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [debug]
+---
+apiVersion: opampcommander.io/v1alpha1
+kind: AgentGroup
+metadata:
+  name: demo-collectors
+spec:
+  selector:
+    nonIdentifyingAttributes:
+      host.name: kind-demo-collector
+  remoteConfigs:
+    - name: demo-collector-config
+      filename: collector.yaml
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: commander-demo-collector
+data:
+  collector.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+    exporters:
+      debug:
+        verbosity: basic
+    extensions:
+      opamp:
+        server:
+          ws:
+            endpoint: ws://commander-demo-apiserver:8080/api/v1/opamp
+            tls:
+              insecure: true
+        agent_description:
+          non_identifying_attributes:
+            service.namespace: opamp-grafana-demo
+            host.name: kind-demo-collector
+    service:
+      extensions: [opamp]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [debug]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: commander-demo-collector
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: commander-demo-collector
+  template:
+    metadata:
+      labels:
+        app: commander-demo-collector
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: collector
+          image: otel/opentelemetry-collector-contrib:0.115.1
+          imagePullPolicy: IfNotPresent
+          args: ['--config=/etc/otelcol/demo.yaml']
+          env:
+            - name: GOMEMLIMIT
+              value: 64MiB
+          resources:
+            requests:
+              memory: 48Mi
+            limits:
+              memory: 192Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otelcol/demo.yaml
+              subPath: collector.yaml
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: commander-demo-collector

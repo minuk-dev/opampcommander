@@ -132,17 +132,20 @@ func (d *Datasource) agentDetail(ctx context.Context, token, uid string) (any, b
 func (d *Datasource) configResource(ctx context.Context, token, resource, name string,
 	request *backend.CallResourceRequest,
 ) (any, backend.Status, error) {
-	kube, status, err := d.kubernetesURL(token)
+	if d.settings.demoKubernetes() && !d.settings.AllowWrites && request.Method != http.MethodGet {
+		return nil, backend.StatusForbidden, errors.New("demo configuration is read-only")
+	}
+	kube, kubeToken, status, err := d.configurationUpstream(token)
 	if err != nil {
 		return nil, status, err
 	}
 	endpoint := kube.JoinPath("apis", configVersion, "namespaces", d.settings.Namespace, resource, name)
 	if request.Method == http.MethodGet {
 		if name == "" {
-			return d.listConfig(ctx, endpoint, token, request.URL, metadataList)
+			return d.listConfig(ctx, endpoint, kubeToken, request.URL, metadataList)
 		}
 		var item configResource
-		code, err := requestJSON(ctx, d.kube, endpoint, http.MethodGet, token, "", "", nil, &item)
+		code, err := requestJSON(ctx, d.kube, endpoint, http.MethodGet, kubeToken, "", "", nil, &item)
 		if err != nil || code != http.StatusOK || item.Metadata.Name != name || item.Metadata.Namespace != d.settings.Namespace {
 			status, failure := kubeFailure(code)
 			return nil, status, failure
@@ -155,7 +158,7 @@ func (d *Datasource) configResource(ctx context.Context, token, resource, name s
 	}
 	if (request.Method == http.MethodPost && name == "") ||
 		((request.Method == http.MethodPatch || request.Method == http.MethodDelete) && name != "") {
-		return d.writeConfig(ctx, endpoint, token, name, configKinds[resource], request)
+		return d.writeConfig(ctx, endpoint, kubeToken, name, configKinds[resource], request)
 	}
 	return nil, backend.Status(http.StatusMethodNotAllowed), errors.New("unsupported configuration operation")
 }
@@ -174,11 +177,23 @@ func (d *Datasource) listConfig(ctx context.Context, endpoint *url.URL, token, r
 		params.Set("continue", cursor)
 	}
 	endpoint.RawQuery = params.Encode()
-	var page configPage
-	code, err := requestJSON(ctx, d.kube, endpoint, http.MethodGet, token, "", accept, nil, &page)
-	if err != nil || code != http.StatusOK || page.Items == nil || len(page.Items) > configPageSize || len(page.Metadata.Continue) > 16384 {
+	var response struct {
+		Kind       string `json:"kind"`
+		APIVersion string `json:"apiVersion"`
+		configPage
+	}
+	code, err := requestJSON(ctx, d.kube, endpoint, http.MethodGet, token, "", accept, nil, &response)
+	if err != nil || code != http.StatusOK || len(response.Items) > configPageSize || len(response.Metadata.Continue) > 16384 {
 		status, failure := kubeFailure(code)
 		return nil, status, failure
+	}
+	page := &response.configPage
+	if page.Items == nil {
+		if accept != metadataList || response.Kind != "PartialObjectMetadataList" || response.APIVersion != "meta.k8s.io/v1" {
+			status, failure := kubeFailure(0)
+			return nil, status, failure
+		}
+		page.Items = []configResource{}
 	}
 	for i := range page.Items {
 		item := &page.Items[i]
@@ -189,11 +204,11 @@ func (d *Datasource) listConfig(ctx context.Context, endpoint *url.URL, token, r
 			item.Spec = nil
 		}
 	}
-	return &page, backend.StatusOK, nil
+	return page, backend.StatusOK, nil
 }
 
 func (d *Datasource) matchingAgentGroups(ctx context.Context, token, uid, requestURL string) (any, backend.Status, error) {
-	kube, status, err := d.kubernetesURL(token)
+	kube, kubeToken, status, err := d.configurationUpstream(token)
 	if err != nil {
 		return nil, status, err
 	}
@@ -202,7 +217,7 @@ func (d *Datasource) matchingAgentGroups(ctx context.Context, token, uid, reques
 		return nil, status, err
 	}
 	endpoint := kube.JoinPath("apis", configVersion, "namespaces", d.settings.Namespace, "agentgroups")
-	page, status, err := d.listConfig(ctx, endpoint, token, requestURL, "")
+	page, status, err := d.listConfig(ctx, endpoint, kubeToken, requestURL, "")
 	if err != nil {
 		return nil, status, err
 	}

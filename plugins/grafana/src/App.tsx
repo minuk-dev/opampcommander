@@ -22,6 +22,7 @@ export function App() {
   const requestedSource = params.get('source');
   const source = requestedSource ? sources.find((item) => item.uid === requestedSource) : sources[0];
   const options = source?.jsonData as CommanderOptions | undefined;
+  const fleetOnlyDemo = options?.demo && !options.oauthPassThru && !options.kubernetesURL && !options.demoKubernetes;
   const path = pathname.slice(appPath.length);
   const [, page, resource, name] = path.split('/');
   const configuration = page === 'configuration';
@@ -70,6 +71,10 @@ export function App() {
                 ? 'Select a data source available to your Grafana account.'
                 : 'Add an OpAMP Commander data source in Grafana Connections.'}
             </Alert>
+          ) : configuration && fleetOnlyDemo ? (
+            <Alert title="Configuration requires a Kubernetes demo" severity="info">
+              Run <code>make grafana-kind-demo</code> to browse configuration locally with a Grafana account.
+            </Alert>
           ) : configuration ? (
             <Configuration
               key={source.uid}
@@ -79,12 +84,7 @@ export function App() {
               allowWrites={!!options?.allowWrites}
             />
           ) : agent ? (
-            <AgentDetail
-              key={source.uid + agent}
-              uid={source.uid}
-              agent={agent}
-              demo={options?.demo && !options?.oauthPassThru && !options?.kubernetesURL}
-            />
+            <AgentDetail key={source.uid + agent} uid={source.uid} agent={agent} demo={fleetOnlyDemo} />
           ) : (
             <Fleet key={source.uid} uid={source.uid} />
           )}

@@ -116,6 +116,100 @@ entry when adding mounts. Provisioning files are read at startup, so restart the
 Grafana deployment after changing them. To use an existing Grafana installation,
 leave `grafana.enabled=false` and install the plugin there separately.
 
+### Self-hosted OAuth development with Dex
+
+The [OIDC values example](examples/grafana-oidc.yaml) deploys Dex and Grafana in
+one release and provisions an OAuth-enabled Configuration data source. Dex uses
+local accounts and in-memory signing keys and sessions for a disposable rehearsal.
+Choose a separate development cluster or namespace. The regular Grafana values
+also support using your organization's identity provider.
+
+Choose HTTPS URLs the browser, Grafana Pod, and Kubernetes API server can reach.
+For local port forwarding, use the development host's reachable IP or hostname.
+Set `HOST` to that address before running the commands below.
+Prepare TLS key pairs for the Dex and Grafana addresses, with the corresponding
+hostnames or IPs in the certificates' SANs. The example expects a common test CA
+trusted by the browser. Tools such as [mkcert](https://github.com/FiloSottile/mkcert)
+can generate the test certificates.
+
+Build and load `opampcommander-grafana:dev` as above. Install the Commander CRDs
+and prepare the namespace and Secrets. Enter a different test password for each
+`htpasswd` command. Keep the CA private key outside all Secrets and mounts.
+
+```sh
+kubectl apply --server-side -k operator/config/crd
+kubectl create namespace commander-auth
+
+# Keep the generated credentials in a private directory.
+umask 077
+oidc_credentials=$(mktemp -d)
+openssl rand -hex 32 | tr -d '\n' > "$oidc_credentials/client-secret"
+htpasswd -nBC 10 alice | cut -d: -f2 | tr -d '\n' > "$oidc_credentials/alice-hash"
+htpasswd -nBC 10 bob | cut -d: -f2 | tr -d '\n' > "$oidc_credentials/bob-hash"
+kubectl -n commander-auth create secret generic commander-oidc-credentials \
+  --from-file="$oidc_credentials"
+kubectl -n commander-auth create secret tls commander-dex-tls \
+  --cert=dex.crt --key=dex.key
+kubectl -n commander-auth create secret generic commander-grafana-tls \
+  --from-file=tls.crt=grafana.crt --from-file=tls.key=grafana.key --from-file=ca.crt=test-ca.crt
+
+make helm-deps
+helm upgrade --install commander-auth ./deploy/charts/opampcommander \
+  --namespace commander-auth \
+  -f deploy/charts/opampcommander/examples/grafana-oidc.yaml \
+  --set-string global.opampcommanderOIDC.issuerURL="https://${HOST}:3556" \
+  --set-string global.opampcommanderOIDC.grafanaURL="https://${HOST}:3443"
+```
+
+Run the forwards in separate terminals, with `HOST` set to the development
+machine's reachable IP. For a cluster with ingress, route the HTTPS URLs
+to the corresponding services instead.
+
+```sh
+kubectl -n commander-auth port-forward --address "$HOST" svc/commander-auth-dex 3556:443
+kubectl -n commander-auth port-forward --address "$HOST" svc/commander-auth-grafana 3443:443
+```
+
+Configure the Kubernetes API server to trust the Dex issuer and the test CA.
+On Kubernetes 1.34+, the relevant `AuthenticationConfiguration` looks like
+this. Set `--authentication-config` on the API server and use the exact issuer
+URL configured in Helm. For managed clusters, use the platform's OIDC setup.
+[Kubernetes authentication configuration](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#authentication-configuration-from-a-file)
+
+```yaml
+apiVersion: apiserver.config.k8s.io/v1
+kind: AuthenticationConfiguration
+jwt:
+  - issuer:
+      url: https://dex.example.test:3556
+      audiences: [grafana-opamp-local]
+      certificateAuthority: |
+        <test CA PEM>
+    claimValidationRules:
+      - expression: 'claims.?email_verified.orValue(false) == true'
+        message: a verified email is required
+    claimMappings:
+      username:
+        claim: email
+        prefix: 'oidc:'
+```
+
+Grant Alice access to a test resource and leave Bob without a binding.
+
+```sh
+kubectl -n commander-auth create role commander-config-editor \
+  --verb=get,list,create,patch,delete --resource=remoteconfigs.opampcommander.io
+kubectl -n commander-auth create rolebinding commander-config-alice \
+  --role=commander-config-editor --user=oidc:alice@example.test
+```
+
+Open `/a/minukdev-opampcommander-app/configuration/remoteconfigs` at the
+Grafana URL and choose **Sign in with Dex**. Both accounts sign in as Grafana
+Viewers. Alice can open and modify RemoteConfigs, and Bob receives a Kubernetes
+`403`. Use separate browser profiles for the two users. The configuration-only
+example turns off the Commander apiserver. To rehearse Fleet with OAuth, use the
+[migration guide](../../../docs/content/en/docs/grafana-migration.md).
+
 ## A real Commander install
 
 Two things must change for anything beyond a demo: persistence and secrets.

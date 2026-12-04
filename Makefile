@@ -8,7 +8,7 @@ HELM_CI_VALUES := $(wildcard $(HELM_CHART)/ci/*-values.yaml)
 
 all: prebuilt-doc build
 
-.PHONY: grafana-demo grafana-demo-stop grafana-demo-logs
+.PHONY: grafana-demo grafana-demo-stop grafana-demo-logs grafana-kind-demo
 grafana-demo:
 	cd plugins/grafana && npm ci
 	$(MAKE) -C plugins/grafana build
@@ -19,6 +19,10 @@ grafana-demo-stop:
 
 grafana-demo-logs:
 	python3 plugins/grafana/demo/run.py logs
+
+grafana-kind-demo:
+	cd plugins/grafana && npm ci
+	python3 plugins/grafana/demo/run.py kind
 
 lint:
 	golangci-lint run

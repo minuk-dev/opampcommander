@@ -4,6 +4,7 @@ import { Alert, Button, Field, Input, Switch, TextArea } from '@grafana/ui';
 
 export interface CommanderOptions extends DataSourceJsonData {
   demo?: boolean;
+  demoKubernetes?: boolean;
   url?: string;
   namespace?: string;
   allowInsecureHTTP?: boolean;
@@ -31,8 +32,9 @@ export function ConfigEditor({
   return (
     <div style={{ maxWidth: 640 }}>
       <Alert title="Kubernetes authorization" severity="info">
-        Sign in to Grafana using OIDC. Kubernetes uses your identity to authorize Agent and configuration requests in
-        this data source’s namespace.
+        {options.jsonData.demoKubernetes
+          ? 'This local demo uses the Grafana pod’s ServiceAccount to access configuration in its namespace.'
+          : 'Sign in to Grafana using OIDC. Kubernetes uses your identity to authorize Agent and configuration requests in this data source’s namespace.'}
       </Alert>
       <Field label="Forward OAuth Identity">
         <Switch
