@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 0
       - uses: azure/setup-helm@v5
         with:
-          version: v4.3.2
+          version: v4.3.3
       # Use the same version source as release.yaml. The chart's default
       # apiserver image tag follows the release for the same commit.
       - name: Compute version
